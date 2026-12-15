@@ -39,7 +39,7 @@ load_dotenv(BASE_DIR / ".env")
 DB_FILE = BASE_DIR / "gotec_assistant.db"
 MCP_SERVER_FILE = BASE_DIR / "gmail_mcp_server.py"
 
-MONITOR_INTERVAL = 60
+MONITOR_INTERVAL = 30
 MAX_EMAILS_PER_SCAN = 30
 MCP_TIMEOUT_SECONDS = 30
 
