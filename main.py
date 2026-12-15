@@ -29,9 +29,9 @@ from gmail_service import (
 from ai_service import analyze_email_with_ai
 
 
-# --------------------------------------------------
+# ==================================================
 # CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
@@ -54,9 +54,9 @@ monitor_task = None
 monitoring_active = False
 
 
-# --------------------------------------------------
+# ==================================================
 # DATABASE
-# --------------------------------------------------
+# ==================================================
 
 def get_db():
     connection = sqlite3.connect(DB_FILE)
@@ -66,6 +66,7 @@ def get_db():
 
 def initialize_database():
     with get_db() as db:
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +94,15 @@ def initialize_database():
             CREATE TABLE IF NOT EXISTS app_settings (
                 key TEXT PRIMARY KEY,
                 value TEXT
+            )
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
         """)
 
@@ -132,10 +142,31 @@ def add_task(
     thread_id=None,
 ):
     with get_db() as db:
+
+        # Avoid creating another task for the same email thread.
+        if thread_id:
+            existing = db.execute(
+                """
+                SELECT id FROM tasks
+                WHERE gmail_thread_id = ?
+                """,
+                (thread_id,),
+            ).fetchone()
+
+            if existing:
+                return False
+
         cursor = db.execute("""
             INSERT OR IGNORE INTO tasks (
-                title, description, priority, source, due,
-                status, gmail_message_id, gmail_thread_id, created_at
+                title,
+                description,
+                priority,
+                source,
+                due,
+                status,
+                gmail_message_id,
+                gmail_thread_id,
+                created_at
             )
             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
         """, (
@@ -150,6 +181,7 @@ def add_task(
         ))
 
         db.commit()
+
         return cursor.rowcount == 1
 
 
@@ -159,17 +191,54 @@ def update_task_status(task_id, status):
             "UPDATE tasks SET status = ? WHERE id = ?",
             (status, task_id),
         )
+
         db.commit()
+
         return cursor.rowcount > 0
 
 
-# --------------------------------------------------
+def save_chat_message(role, message):
+    with get_db() as db:
+        db.execute("""
+            INSERT INTO chat_history (role, message, created_at)
+            VALUES (?, ?, ?)
+        """, (
+            role,
+            message,
+            datetime.now(timezone.utc).isoformat(),
+        ))
+
+        db.commit()
+
+
+def get_recent_chat_history(limit=10):
+    with get_db() as db:
+        rows = db.execute("""
+            SELECT role, message
+            FROM chat_history
+            ORDER BY id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+    return list(reversed([
+        {
+            "role": row["role"],
+            "message": row["message"],
+        }
+        for row in rows
+    ]))
+
+
+# ==================================================
 # MCP CLIENT
-# --------------------------------------------------
+# ==================================================
 
 async def call_mcp_tool(tool_name, arguments=None):
+
     if not MCP_SERVER_FILE.exists():
-        raise RuntimeError("gmail_mcp_server.py was not found.")
+        raise RuntimeError(
+            "gmail_mcp_server.py was not found."
+        )
 
     server_params = StdioServerParameters(
         command=sys.executable,
@@ -181,6 +250,7 @@ async def call_mcp_tool(tool_name, arguments=None):
         read_stream,
         write_stream,
     ):
+
         async with ClientSession(
             read_stream,
             write_stream,
@@ -194,7 +264,9 @@ async def call_mcp_tool(tool_name, arguments=None):
             )
 
             if getattr(result, "isError", False):
-                raise RuntimeError("MCP tool returned an error.")
+                raise RuntimeError(
+                    f"MCP tool failed: {tool_name}"
+                )
 
             structured = (
                 getattr(result, "structuredContent", None)
@@ -205,11 +277,13 @@ async def call_mcp_tool(tool_name, arguments=None):
                 return structured
 
             for item in getattr(result, "content", []):
+
                 text_value = getattr(item, "text", None)
 
                 if text_value:
                     try:
                         return json.loads(text_value)
+
                     except json.JSONDecodeError:
                         return {
                             "success": False,
@@ -222,9 +296,9 @@ async def call_mcp_tool(tool_name, arguments=None):
             }
 
 
-# --------------------------------------------------
-# EMAIL ANALYSIS - GEMINI AI
-# --------------------------------------------------
+# ==================================================
+# EMAIL ANALYSIS
+# ==================================================
 
 ACTION_KEYWORDS = [
     "please",
@@ -262,9 +336,14 @@ HIGH_PRIORITY_KEYWORDS = [
 
 
 def analyze_email(email):
+
     subject = email.get("subject", "(No subject)")
     sender = email.get("from", "Unknown sender")
-    body = email.get("body", "") or email.get("snippet", "")
+
+    body = (
+        email.get("body", "")
+        or email.get("snippet", "")
+    )
 
     email_input = {
         "subject": subject,
@@ -272,19 +351,15 @@ def analyze_email(email):
         "body": body,
     }
 
-    # First try Gemini AI analysis.
     try:
         result = analyze_email_with_ai(email_input)
+
     except Exception:
-        logger.exception("Gemini email analysis failed.")
+        logger.exception("Gemini analysis failed.")
         result = None
 
-    # If Gemini is unavailable, use the existing rule-based fallback.
+    # Rule-based fallback if Gemini is unavailable.
     if result is None:
-        logger.warning(
-            "Using rule-based fallback for email: %s",
-            subject,
-        )
 
         combined = f"{subject}\n{body}".lower()
 
@@ -307,7 +382,11 @@ def analyze_email(email):
 
         if "tomorrow" in combined:
             due = "Tomorrow"
-        elif "today" in combined or "by end of day" in combined:
+
+        elif (
+            "today" in combined
+            or "by end of day" in combined
+        ):
             due = "Today"
 
         result = {
@@ -319,9 +398,7 @@ def analyze_email(email):
             "suggested_action": "Review the email.",
         }
 
-    # Validate AI response.
     if not isinstance(result, dict):
-        logger.warning("Invalid AI response for email: %s", subject)
         return None
 
     if result.get("actionable") is not True:
@@ -332,7 +409,11 @@ def analyze_email(email):
     if priority not in ["High", "Medium", "Low"]:
         priority = "Medium"
 
-    clean_body = re.sub(r"\s+", " ", body).strip()
+    clean_body = re.sub(
+        r"\s+",
+        " ",
+        body,
+    ).strip()
 
     if len(clean_body) > 450:
         clean_body = clean_body[:450] + "..."
@@ -344,11 +425,14 @@ def analyze_email(email):
         f"From: {sender}\n"
         f"AI Summary: {summary}\n"
         f"Suggested Action: {suggested_action}\n"
-        f"Email context: {clean_body or email.get('snippet', '')}"
+        f"Email context: {clean_body}"
     )
 
     return {
-        "title": result.get("title") or f"Review email: {subject}",
+        "title": (
+            result.get("title")
+            or f"Review email: {subject}"
+        ),
         "description": description,
         "priority": priority,
         "source": sender,
@@ -356,17 +440,72 @@ def analyze_email(email):
     }
 
 
-# --------------------------------------------------
+# ==================================================
+# THREAD CONTEXT
+# ==================================================
+
+async def enrich_email_with_thread_context(email):
+
+    thread_id = email.get("thread_id")
+
+    if not thread_id:
+        return email
+
+    try:
+        thread_result = await call_mcp_tool(
+            "read_email_thread",
+            {"thread_id": thread_id},
+        )
+
+        messages = thread_result.get("messages", [])
+
+        if not messages:
+            return email
+
+        context_parts = []
+
+        for item in messages[-10:]:
+
+            sender = item.get("from", "Unknown")
+            subject = item.get("subject", "")
+            body = item.get("body", "")
+
+            context_parts.append(
+                f"From: {sender}\n"
+                f"Subject: {subject}\n"
+                f"Message: {body}"
+            )
+
+        email = dict(email)
+
+        email["body"] = (
+            email.get("body", "")
+            + "\n\nRELATED EMAIL THREAD:\n"
+            + "\n\n".join(context_parts)
+        )
+
+    except Exception:
+        logger.exception(
+            "Could not retrieve related email thread."
+        )
+
+    return email
+
+
+# ==================================================
 # BACKGROUND EMAIL MONITOR
-# --------------------------------------------------
+# ==================================================
 
 async def monitor_emails():
+
     global monitoring_active
 
     logger.info("Background email monitoring started.")
 
     while True:
+
         try:
+
             if TOKEN_FILE.exists():
 
                 result = await call_mcp_tool(
@@ -378,15 +517,18 @@ async def monitor_emails():
                 )
 
                 if result.get("success"):
+
                     emails = result.get("emails", [])
 
                     for email in emails:
+
                         message_id = email.get("id")
 
                         if not message_id:
                             continue
 
                         with get_db() as db:
+
                             existing = db.execute(
                                 """
                                 SELECT message_id
@@ -399,14 +541,20 @@ async def monitor_emails():
                         if existing:
                             continue
 
-                        # Run synchronous Gemini request outside
-                        # the FastAPI event loop.
+                        # Read related messages for better context.
+                        enriched_email = (
+                            await enrich_email_with_thread_context(
+                                email
+                            )
+                        )
+
                         task_data = await asyncio.to_thread(
                             analyze_email,
-                            email,
+                            enriched_email,
                         )
 
                         if task_data:
+
                             created = add_task(
                                 **task_data,
                                 message_id=message_id,
@@ -415,11 +563,12 @@ async def monitor_emails():
 
                             if created:
                                 logger.info(
-                                    "New AI task detected: %s",
+                                    "New proactive task detected: %s",
                                     task_data["title"],
                                 )
 
                         with get_db() as db:
+
                             db.execute("""
                                 INSERT OR IGNORE INTO processed_messages
                                 (message_id, thread_id, processed_at)
@@ -429,11 +578,12 @@ async def monitor_emails():
                                 email.get("thread_id"),
                                 datetime.now(timezone.utc).isoformat(),
                             ))
+
                             db.commit()
 
                 else:
                     logger.warning(
-                        "MCP email search failed: %s",
+                        "Email search failed: %s",
                         result.get("error"),
                     )
 
@@ -442,24 +592,29 @@ async def monitor_emails():
             raise
 
         except Exception:
-            logger.exception("Background email monitoring error.")
+            logger.exception(
+                "Background email monitoring error."
+            )
 
         await asyncio.sleep(MONITOR_INTERVAL)
 
 
-# --------------------------------------------------
+# ==================================================
 # FASTAPI LIFECYCLE
-# --------------------------------------------------
+# ==================================================
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
     global monitor_task, monitoring_active
 
     initialize_database()
 
     monitoring_active = TOKEN_FILE.exists()
 
-    monitor_task = asyncio.create_task(monitor_emails())
+    monitor_task = asyncio.create_task(
+        monitor_emails()
+    )
 
     logger.info("GoTec.AI backend started.")
 
@@ -468,10 +623,12 @@ async def lifespan(app: FastAPI):
     monitoring_active = False
 
     if monitor_task:
+
         monitor_task.cancel()
 
         try:
             await monitor_task
+
         except asyncio.CancelledError:
             pass
 
@@ -483,6 +640,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -496,12 +654,15 @@ app.add_middleware(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # REQUEST MODELS
-# --------------------------------------------------
+# ==================================================
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=4000)
+    message: str = Field(
+        min_length=1,
+        max_length=4000,
+    )
 
 
 class TaskCreate(BaseModel):
@@ -521,12 +682,13 @@ class EmailSendRequest(BaseModel):
     thread_id: str | None = None
 
 
-# --------------------------------------------------
+# ==================================================
 # BASIC ROUTES
-# --------------------------------------------------
+# ==================================================
 
 @app.get("/")
 def home():
+
     return {
         "app": "GoTec.AI",
         "message": "Proactive Personal AI Assistant API",
@@ -536,54 +698,58 @@ def home():
 
 @app.get("/health")
 def health():
+
     return {"status": "healthy"}
 
 
 @app.get("/api/status")
 def api_status():
+
     email_connected = TOKEN_FILE.exists()
 
     return {
         "connected": True,
         "email_connected": email_connected,
         "monitoring": monitoring_active and email_connected,
-        "background_monitoring": monitoring_active and email_connected,
+        "background_monitoring": (
+            monitoring_active and email_connected
+        ),
         "mcp_server": MCP_SERVER_FILE.exists(),
     }
 
 
 @app.get("/api/dashboard")
 def dashboard():
+
     tasks = get_all_tasks()
 
     return {
         "tasks": tasks,
-        "pending": len([
-            t for t in tasks
-            if t["status"] == "pending"
-        ]),
-        "completed": len([
-            t for t in tasks
-            if t["status"] == "completed"
-        ]),
-        "dismissed": len([
-            t for t in tasks
-            if t["status"] == "dismissed"
-        ]),
+        "pending": sum(
+            t["status"] == "pending" for t in tasks
+        ),
+        "completed": sum(
+            t["status"] == "completed" for t in tasks
+        ),
+        "dismissed": sum(
+            t["status"] == "dismissed" for t in tasks
+        ),
     }
 
 
-# --------------------------------------------------
+# ==================================================
 # TASK ROUTES
-# --------------------------------------------------
+# ==================================================
 
 @app.get("/api/tasks")
 def list_tasks():
+
     return {"tasks": get_all_tasks()}
 
 
 @app.post("/api/tasks")
 def create_task(task: TaskCreate):
+
     created = add_task(
         title=task.title,
         description=task.description,
@@ -602,7 +768,9 @@ def create_task(task: TaskCreate):
 @app.post("/api/tasks/{task_id}/complete")
 @app.put("/api/tasks/{task_id}/complete")
 def complete_task(task_id: int):
+
     if not update_task_status(task_id, "completed"):
+
         raise HTTPException(
             status_code=404,
             detail="Task not found.",
@@ -610,6 +778,7 @@ def complete_task(task_id: int):
 
     return {
         "success": True,
+        "message": "Task marked as completed.",
         "tasks": get_all_tasks(),
     }
 
@@ -617,7 +786,9 @@ def complete_task(task_id: int):
 @app.post("/api/tasks/{task_id}/dismiss")
 @app.put("/api/tasks/{task_id}/dismiss")
 def dismiss_task(task_id: int):
+
     if not update_task_status(task_id, "dismissed"):
+
         raise HTTPException(
             status_code=404,
             detail="Task not found.",
@@ -625,18 +796,40 @@ def dismiss_task(task_id: int):
 
     return {
         "success": True,
+        "message": "Task dismissed.",
         "tasks": get_all_tasks(),
     }
 
 
-# --------------------------------------------------
+@app.post("/api/tasks/{task_id}/restore")
+@app.put("/api/tasks/{task_id}/restore")
+def restore_task(task_id: int):
+
+    if not update_task_status(task_id, "pending"):
+
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found.",
+        )
+
+    return {
+        "success": True,
+        "message": "Task restored successfully.",
+        "tasks": get_all_tasks(),
+    }
+
+
+# ==================================================
 # GMAIL OAUTH
-# --------------------------------------------------
+# ==================================================
 
 @app.get("/api/email/connect")
 def connect_email():
+
     try:
+
         url, state = get_authorization_url()
+
         oauth_states.add(state)
 
         return {
@@ -644,12 +837,13 @@ def connect_email():
             "url": url,
         }
 
-    except Exception as error:
+    except Exception:
+
         logger.exception("OAuth URL creation failed.")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="Could not start Gmail authorization.",
         )
 
 
@@ -659,13 +853,22 @@ def oauth_callback(
     state: str = Query(None),
     error: str = Query(None),
 ):
+
+    global monitoring_active
+
     if error:
+
         return HTMLResponse(
             "<h2>Google authorization was not completed.</h2>",
             status_code=400,
         )
 
-    if not code or not state or state not in oauth_states:
+    if (
+        not code
+        or not state
+        or state not in oauth_states
+    ):
+
         raise HTTPException(
             status_code=400,
             detail="Invalid or expired OAuth state.",
@@ -674,7 +877,10 @@ def oauth_callback(
     oauth_states.discard(state)
 
     try:
+
         exchange_authorization_code(code, state)
+
+        monitoring_active = True
 
         return HTMLResponse("""
             <html>
@@ -691,6 +897,7 @@ def oauth_callback(
         """)
 
     except Exception:
+
         logger.exception("Google OAuth callback failed.")
 
         raise HTTPException(
@@ -701,64 +908,76 @@ def oauth_callback(
 
 @app.get("/api/email/status")
 def email_status():
+
     return {
         "connected": TOKEN_FILE.exists(),
     }
 
 
-# --------------------------------------------------
-# EMAIL AND THREAD ROUTES THROUGH MCP
-# --------------------------------------------------
+# ==================================================
+# EMAIL ROUTES
+# ==================================================
 
 @app.get("/api/emails")
 async def list_emails(
     query: str = "in:inbox",
     max_results: int = 20,
 ):
+
     try:
-        result = await call_mcp_tool(
+
+        return await call_mcp_tool(
             "search_emails",
             {
                 "query": query,
-                "max_results": max(1, min(max_results, 50)),
+                "max_results": max(
+                    1,
+                    min(max_results, 50),
+                ),
             },
         )
 
-        return result
+    except Exception:
 
-    except Exception as error:
         logger.exception("Email search failed.")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="Could not retrieve emails.",
         )
 
 
+# Support both frontend URL patterns.
 @app.get("/api/email/threads/{thread_id}")
+@app.get("/api/emails/threads/{thread_id}")
 async def read_thread(thread_id: str):
+
     try:
+
         return await call_mcp_tool(
             "read_email_thread",
             {"thread_id": thread_id},
         )
 
-    except Exception as error:
+    except Exception:
+
         logger.exception("Thread retrieval failed.")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="Could not retrieve email conversation.",
         )
 
 
-# --------------------------------------------------
-# DRAFT CREATION AND EXPLICIT APPROVAL
-# --------------------------------------------------
+# ==================================================
+# GMAIL DRAFT CREATION
+# ==================================================
 
 @app.post("/api/drafts")
 async def create_draft(request: EmailSendRequest):
+
     try:
+
         result = await call_mcp_tool(
             "create_email_draft",
             {
@@ -770,9 +989,13 @@ async def create_draft(request: EmailSendRequest):
         )
 
         if not result.get("success"):
+
             raise HTTPException(
                 status_code=400,
-                detail=result.get("error", "Draft creation failed."),
+                detail=result.get(
+                    "error",
+                    "Draft creation failed.",
+                ),
             )
 
         return result
@@ -780,27 +1003,36 @@ async def create_draft(request: EmailSendRequest):
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+
         logger.exception("Draft creation failed.")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="Could not create Gmail draft.",
         )
 
 
+# ==================================================
+# SEND ONLY AFTER USER APPROVAL
+# ==================================================
+
 @app.post("/api/email/send")
 def send_approved_email(request: EmailSendRequest):
+
     if request.approved is not True:
+
         raise HTTPException(
             status_code=403,
             detail="Explicit user approval is required before sending.",
         )
 
     try:
+
         draft_id = request.draft_id
 
         if not draft_id:
+
             from gmail_service import create_gmail_draft
 
             draft = create_gmail_draft(
@@ -813,6 +1045,7 @@ def send_approved_email(request: EmailSendRequest):
             draft_id = draft.get("draft_id")
 
         if not draft_id:
+
             raise HTTPException(
                 status_code=400,
                 detail="A valid Gmail draft could not be created.",
@@ -829,127 +1062,331 @@ def send_approved_email(request: EmailSendRequest):
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+
         logger.exception("Approved email sending failed.")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="Could not send approved email.",
         )
 
 
-# --------------------------------------------------
+# ==================================================
+# CHAT HELPERS
+# ==================================================
 
-# --------------------------------------------------
+def find_matching_task(message, tasks):
+
+    """
+    Find a task explicitly mentioned by the user.
+    Never silently select the first unrelated task.
+    """
+
+    words = set(
+        re.findall(
+            r"[a-zA-Z0-9]+",
+            message.lower(),
+        )
+    )
+
+    ignored_words = {
+        "draft", "write", "prepare", "reply",
+        "response", "email", "please", "that",
+        "with", "from", "this", "about",
+        "confirming", "confirm", "send",
+        "the", "for", "and", "will", "would",
+        "could", "should", "tomorrow",
+    }
+
+    words -= ignored_words
+
+    scored = []
+
+    for task in tasks:
+
+        title_words = set(
+            re.findall(
+                r"[a-zA-Z0-9]+",
+                str(task.get("title", "")).lower(),
+            )
+        )
+
+        description_words = set(
+            re.findall(
+                r"[a-zA-Z0-9]+",
+                str(task.get("description", "")).lower(),
+            )
+        )
+
+        score = len(words & title_words) * 3
+
+        score += len(words & description_words)
+
+        if score > 0 and task.get("thread_id"):
+            scored.append((score, task))
+
+    if not scored:
+        return None
+
+    scored.sort(
+        key=lambda item: item[0],
+        reverse=True,
+    )
+
+    # If top results are equally relevant, ask the user.
+    if (
+        len(scored) > 1
+        and scored[0][0] == scored[1][0]
+    ):
+        return "ambiguous"
+
+    return scored[0][1]
+
+
+def extract_reply_body(message):
+
+    text = message.strip()
+
+    # Remove the drafting instruction at the beginning.
+    text = re.sub(
+        r"^(please\s+)?"
+        r"(draft|write|prepare)\s+"
+        r"(me\s+)?"
+        r"(a\s+)?"
+        r"(reply|response|email)"
+        r"\b[\s:,-]*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # Convert common instruction phrases into reply text.
+    text = re.sub(
+        r"^(confirming that|confirm that|saying that|"
+        r"tell them that|mention that)\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    text = re.sub(
+        r"^(i want to say that|say that)\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    if not text:
+        return ""
+
+    text = text[0].upper() + text[1:]
+
+    if not text.endswith((".", "!", "?")):
+        text += "."
+
+    return (
+        "Hello,\n\n"
+        + text
+        + "\n\nBest regards"
+    )
+
+
+def get_email_address(value):
+
+    match = re.search(
+        r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
+        str(value or ""),
+    )
+
+    return match.group(0) if match else None
+
+
+def sort_tasks(tasks):
+
+    priority_order = {
+        "high": 0,
+        "medium": 1,
+        "low": 2,
+    }
+
+    def sort_key(task):
+
+        due = str(
+            task.get("due", "")
+        ).lower()
+
+        if "today" in due or "overdue" in due:
+            due_order = 0
+
+        elif "tomorrow" in due:
+            due_order = 1
+
+        elif (
+            not due
+            or "not specified" in due
+        ):
+            due_order = 3
+
+        else:
+            due_order = 2
+
+        priority = priority_order.get(
+            str(
+                task.get("priority", "low")
+            ).lower(),
+            2,
+        )
+
+        return due_order, priority
+
+    return sorted(tasks, key=sort_key)
+
+
+# ==================================================
 # CHAT ROUTE
-# Context-aware task prioritization
-# --------------------------------------------------
-
+# ==================================================
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
+
     message = request.message.strip()
     lower_message = message.lower()
 
     tasks = get_all_tasks()
 
-    pending = [t for t in tasks if t.get("status") == "pending"]
-    completed = [t for t in tasks if t.get("status") == "completed"]
+    pending = [
+        task for task in tasks
+        if task.get("status") == "pending"
+    ]
 
-    priority_order = {"high": 0, "medium": 1, "low": 2}
+    completed = [
+        task for task in tasks
+        if task.get("status") == "completed"
+    ]
 
-    def task_sort_key(task):
-        due = str(task.get("due", "")).lower()
+    dismissed = [
+        task for task in tasks
+        if task.get("status") == "dismissed"
+    ]
 
-        if "today" in due or "overdue" in due:
-            due_order = 0
-        elif "tomorrow" in due:
-            due_order = 1
-        elif not due or "not specified" in due:
-            due_order = 3
-        else:
-            due_order = 2
-
-        priority = priority_order.get(
-            str(task.get("priority", "low")).lower(), 2
-        )
-        return (due_order, priority)
-
-    pending.sort(key=task_sort_key)
+    pending = sort_tasks(pending)
 
     response = ""
     draft_data = None
 
+    save_chat_message("user", message)
+
     # --------------------------------------------------
-    # CREATE EMAIL REPLY DRAFT
+    # EMAIL REPLY DRAFT
     # --------------------------------------------------
 
     draft_intent = (
-        "draft" in lower_message
-        and any(word in lower_message for word in [
-            "reply", "respond", "email", "response"
-        ])
+        any(
+            phrase in lower_message
+            for phrase in [
+                "draft a reply",
+                "draft reply",
+                "prepare a reply",
+                "write a reply",
+                "draft an email",
+                "prepare an email",
+                "write an email",
+                "draft response",
+            ]
+        )
     )
 
     if draft_intent:
 
-        if not pending:
-            response = "You have no pending email tasks to reply to."
+        # Search pending and dismissed tasks because
+        # the user may explicitly refer to a dismissed task.
+        eligible_tasks = [
+            task for task in tasks
+            if task.get("status") in [
+                "pending",
+                "dismissed",
+            ]
+        ]
+
+        task = find_matching_task(
+            message,
+            eligible_tasks,
+        )
+
+        if task == "ambiguous":
+
+            response = (
+                "I found more than one matching email task. "
+                "Please mention the specific email subject "
+                "so I can prepare the correct reply."
+            )
+
+        elif task is None:
+
+            response = (
+                "I could not identify the email task from your "
+                "message. Please mention a keyword from the "
+                "original email subject."
+            )
 
         else:
-            task = pending[0]
-
-            # Select a task matching words in the user's request.
-            matching_tasks = [
-                t for t in pending
-                if any(
-                    word in lower_message
-                    for word in str(t.get("title", "")).lower().split()
-                    if len(word) > 3
-                )
-            ]
-
-            if matching_tasks:
-                task = matching_tasks[0]
 
             thread_id = task.get("thread_id")
 
-            recipient_match = re.search(
-                r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
-                str(task.get("source", ""))
+            recipient = get_email_address(
+                task.get("source", "")
             )
 
+            reply_body = extract_reply_body(message)
+
             if not thread_id:
+
                 response = (
-                    "I could not find the original email conversation "
-                    "for this task."
+                    "I could not find the original Gmail "
+                    "conversation for this task."
                 )
 
-            elif not recipient_match:
+            elif not recipient:
+
                 response = (
-                    "I could not identify the original email sender safely."
+                    "I could not safely identify the original "
+                    "email sender. Please check the email details."
+                )
+
+            elif not reply_body:
+
+                response = (
+                    "Please tell me what you want to say "
+                    "in the email reply."
                 )
 
             else:
+
                 try:
+
                     thread_result = await call_mcp_tool(
                         "read_email_thread",
-                        {"thread_id": thread_id}
+                        {"thread_id": thread_id},
                     )
 
-                    messages = thread_result.get("messages", [])
+                    messages = thread_result.get(
+                        "messages",
+                        [],
+                    )
 
                     if not messages:
+
                         response = (
-                            "I could not read the original email conversation."
+                            "I could not read the original "
+                            "email conversation."
                         )
 
                     else:
-                        recipient = recipient_match.group(0)
 
-                        original_subject = messages[-1].get(
-                            "subject",
-                            task.get("title", "Email")
+                        original_subject = (
+                            messages[-1].get("subject")
+                            or task.get("title", "Email")
                         )
 
                         subject = (
@@ -958,224 +1395,254 @@ async def chat(request: ChatRequest):
                             else f"Re: {original_subject}"
                         )
 
-                        # Convert the user's drafting instruction into
-                        # a simple reply body.
-                        reply_text = re.sub(
-                            r"^(please\s+)?(draft|write|prepare)\s+"
-                            r"(a\s+)?(reply|response|email)\s*",
-                            "",
-                            message,
-                            flags=re.IGNORECASE
-                        ).strip()
-
-                        reply_text = re.sub(
-                            r"^(confirming that|confirm that|saying that)\s*",
-                            "",
-                            reply_text,
-                            flags=re.IGNORECASE
-                        ).strip()
-
-                        reply_text = re.sub(
-                            r"^(i want to say that|say that)\s*",
-                            "",
-                            reply_text,
-                            flags=re.IGNORECASE
-                        ).strip()
-
-                        if reply_text:
-                            reply_text = reply_text[0].upper() + reply_text[1:]
-                            if not reply_text.endswith((".", "!", "?")):
-                                reply_text += "."
-
-                            body = (
-                                "Hello,\n\n"
-                                + reply_text
-                                + "\n\nBest regards"
-                            )
-                        else:
-                            body = (
-                                "Hello,\n\n"
-                                "Thank you for your email. "
-                                "I will review this and get back to you.\n\n"
-                                "Best regards"
-                            )
-
                         result = await call_mcp_tool(
                             "create_email_draft",
                             {
                                 "to": recipient,
                                 "subject": subject,
-                                "body": body,
-                                "thread_id": thread_id
-                            }
+                                "body": reply_body,
+                                "thread_id": thread_id,
+                            },
                         )
+
+                        draft = result.get("draft", {})
 
                         if (
                             result.get("success")
-                            and result.get("draft")
-                            and result["draft"].get("draft_id")
+                            and draft.get("draft_id")
                         ):
+
                             draft_data = {
                                 "to": recipient,
                                 "subject": subject,
-                                "body": body,
-                                "draft_id": result["draft"]["draft_id"],
-                                "thread_id": thread_id
+                                "body": reply_body,
+                                "draft_id": draft["draft_id"],
+                                "thread_id": thread_id,
                             }
 
                             response = (
-                                "I have prepared your Gmail reply draft. "
+                                "I have prepared your Gmail reply "
+                                "draft for the matching email. "
                                 "Please review it before approving. "
                                 "No email has been sent."
                             )
+
                         else:
+
                             response = (
                                 "I could not create the Gmail draft. "
                                 "Please try again."
                             )
 
                 except Exception:
-                    logger.exception("Email reply draft creation failed")
+
+                    logger.exception(
+                        "Email reply draft creation failed."
+                    )
+
                     response = (
-                        "I encountered an error while preparing the reply. "
-                        "Please try again."
+                        "I encountered an error while preparing "
+                        "the reply. Please try again."
                     )
 
     # --------------------------------------------------
-    # EXPLAIN TASK IMPORTANCE
+    # TASK IMPORTANCE / NEXT STEP
     # --------------------------------------------------
 
-    elif any(phrase in lower_message for phrase in [
-        "why is this task important",
-        "why important",
-        "what should i do next",
-        "next step",
-        "how should i proceed"
-    ]):
+    elif any(
+        phrase in lower_message
+        for phrase in [
+            "why is this task important",
+            "why important",
+            "what should i do next",
+            "next step",
+            "how should i proceed",
+        ]
+    ):
 
         if not pending:
-            response = "You have no pending tasks right now."
+
+            response = (
+                "You have no pending tasks right now."
+            )
 
         else:
+
             task = pending[0]
 
-            description = str(task.get("description", ""))
+            description = str(
+                task.get("description", "")
+            )
 
             summary_match = re.search(
                 r"AI Summary:\s*(.*?)(?:\n|$)",
                 description,
-                re.IGNORECASE
+                re.IGNORECASE,
             )
 
             action_match = re.search(
                 r"Suggested Action:\s*(.*?)(?:\n|$)",
                 description,
-                re.IGNORECASE
+                re.IGNORECASE,
             )
 
             summary = (
                 summary_match.group(1).strip()
                 if summary_match
-                else "This task was identified from your pending emails."
+                else (
+                    "This task was identified from "
+                    "your pending emails."
+                )
             )
 
             action = (
                 action_match.group(1).strip()
                 if action_match
-                else "Open the original email, review the request, and complete the required action."
+                else (
+                    "Open the original email, review the "
+                    "request, and complete the required action."
+                )
             )
 
             response = (
                 f"Why it matters: {summary}\n\n"
                 f"What to do next: {action}\n\n"
-                f"Priority: {task.get('priority', 'Unknown')}\n"
-                f"Deadline: {task.get('due', 'Not specified')}"
+                f"Priority: {task.get('priority')}\n"
+                f"Deadline: {task.get('due')}"
             )
 
     # --------------------------------------------------
     # TASK PRIORITIZATION
     # --------------------------------------------------
 
-    elif any(word in lower_message for word in [
-        "focus", "first", "today", "prioritize",
-        "what should i", "what do i need",
-        "start with", "important"
-    ]):
+    elif any(
+        word in lower_message
+        for word in [
+            "focus",
+            "first",
+            "today",
+            "prioritize",
+            "what should i",
+            "what do i need",
+            "start with",
+            "important",
+        ]
+    ):
 
         if not pending:
+
             response = (
                 "You have no pending tasks right now. "
                 "Great work! Your task list is clear."
             )
 
         else:
+
             first_task = pending[0]
 
             response = (
                 "Based on your pending emails and task priorities, "
                 "I recommend focusing on this first:\n\n"
-                f"1. {first_task.get('title', 'Untitled task')}\n"
-                f"Priority: {first_task.get('priority', 'Unknown')}\n"
-                f"Deadline: {first_task.get('due', 'Not specified')}\n\n"
-                "This is your highest-priority pending task based on "
-                "the available priority and deadline information."
+                f"1. {first_task.get('title')}\n"
+                f"Priority: {first_task.get('priority')}\n"
+                f"Deadline: {first_task.get('due')}\n\n"
+                "This is your highest-priority pending task "
+                "based on the available deadline and priority."
             )
 
             if len(pending) > 1:
+
                 response += (
                     f"\n\nYou have {len(pending) - 1} "
-                    "other pending task(s) to handle afterward."
+                    "other pending task(s) afterward."
                 )
 
     # --------------------------------------------------
     # COMPLETED TASKS
     # --------------------------------------------------
 
-    elif any(word in lower_message for word in [
-        "completed", "done", "finished"
-    ]):
+    elif any(
+        word in lower_message
+        for word in [
+            "completed",
+            "done",
+            "finished",
+        ]
+    ):
 
-        response = f"You have {len(completed)} completed task(s)."
+        response = (
+            f"You have {len(completed)} completed task(s)."
+        )
+
+    # --------------------------------------------------
+    # DISMISSED TASKS
+    # --------------------------------------------------
+
+    elif "dismissed" in lower_message:
+
+        response = (
+            f"You have {len(dismissed)} dismissed task(s). "
+            "You can restore a dismissed task from the "
+            "Dismissed section."
+        )
 
     # --------------------------------------------------
     # PENDING TASKS
     # --------------------------------------------------
 
-    elif any(word in lower_message for word in [
-        "task", "pending", "reminder"
-    ]):
+    elif any(
+        word in lower_message
+        for word in [
+            "task",
+            "pending",
+            "reminder",
+        ]
+    ):
 
         if pending:
+
             task_summary = "\n".join(
-                f"- {t.get('title', 'Untitled')} "
-                f"({t.get('priority', 'Unknown')} priority, "
-                f"Due: {t.get('due', 'Not specified')})"
-                for t in pending[:5]
+                f"- {task.get('title')} "
+                f"({task.get('priority')} priority, "
+                f"Due: {task.get('due')})"
+                for task in pending[:5]
             )
 
             response = (
-                f"You currently have {len(pending)} pending task(s):\n"
-                f"{task_summary}"
+                f"You currently have {len(pending)} "
+                f"pending task(s):\n{task_summary}"
             )
 
         else:
-            response = "You currently have no pending tasks."
+
+            response = (
+                "You currently have no pending tasks."
+            )
 
     # --------------------------------------------------
     # GMAIL STATUS
     # --------------------------------------------------
 
-    elif any(word in lower_message for word in [
-        "email", "inbox", "gmail"
-    ]):
+    elif any(
+        word in lower_message
+        for word in [
+            "email",
+            "inbox",
+            "gmail",
+        ]
+    ):
 
         if TOKEN_FILE.exists():
+
             response = (
-                "Your Gmail account is connected. I monitor recent inbox "
-                "messages for actionable requests and deadlines. "
-                "You can review detected alerts in Proactive Alerts."
+                "Your Gmail account is connected. "
+                "I monitor recent inbox messages for actionable "
+                "requests and deadlines. You can review detected "
+                "alerts in Proactive Alerts."
             )
+
         else:
+
             response = (
                 "Please connect your Gmail account using "
                 "Connect Email Account."
@@ -1185,11 +1652,15 @@ async def chat(request: ChatRequest):
     # GREETING
     # --------------------------------------------------
 
-    elif "hello" in lower_message or "hi" in lower_message:
+    elif (
+        "hello" in lower_message
+        or "hi" in lower_message
+    ):
 
         response = (
-            "Hello! I am GoTec.AI. I can help you review pending tasks, "
-            "email alerts, deadlines and completed work."
+            "Hello! I am GoTec.AI. I can help you review "
+            "pending tasks, email alerts, deadlines, "
+            "and completed work."
         )
 
     # --------------------------------------------------
@@ -1197,29 +1668,46 @@ async def chat(request: ChatRequest):
     # --------------------------------------------------
 
     else:
+
         response = (
-            "I can help you prioritize pending work, review email requests, "
-            "check deadlines, prepare email drafts and track completed tasks. "
+            "I can help you prioritize pending work, "
+            "review email requests, check deadlines, "
+            "prepare email drafts and track completed tasks. "
             "Try asking: What should I focus on first today?"
         )
 
+    save_chat_message("assistant", response)
+
     return {
         "response": response,
-        "tasks": tasks,
-        "draft": draft_data
+        "tasks": get_all_tasks(),
+        "draft": draft_data,
     }
 
 
+# ==================================================
+# CHAT HISTORY
+# ==================================================
 
-# RUN DIRECTLY (OPTIONAL)
-# --------------------------------------------------
+@app.get("/api/chat/history")
+def chat_history():
+
+    return {
+        "messages": get_recent_chat_history(50),
+    }
+
+
+# ==================================================
+# RUN DIRECTLY
+# ==================================================
 
 if __name__ == "__main__":
+
     import uvicorn
 
     uvicorn.run(
         "main:app",
         host="127.0.0.1",
         port=8000,
-        reload=True,
+        reload=False,
     )

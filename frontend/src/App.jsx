@@ -87,6 +87,10 @@ function App() {
 
       seenTaskIds.current = currentIds
       setTasks(freshTasks)
+
+      setSelectedTask(current =>
+        current ? freshTasks.find(task => task.id === current.id) || null : null
+      )
     } catch {
       // Keep existing tasks visible if the API temporarily fails.
     } finally {
@@ -94,7 +98,6 @@ function App() {
     }
   }, [])
 
-  // Load the original Gmail conversation when an email is opened.
   useEffect(() => {
     if (!selectedTask?.thread_id) {
       setThreadMessages([])
@@ -136,7 +139,6 @@ function App() {
     }
 
     loadThread()
-
     return () => controller.abort()
   }, [selectedTask?.thread_id])
 
@@ -173,9 +175,11 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text })
       })
+
       if (!response.ok) throw new Error('Chat unavailable')
 
       const data = await response.json()
+
       setMessages(prev => [
         ...prev,
         { role: 'assistant', text: data.response || 'I received your message.' }
@@ -185,6 +189,7 @@ function App() {
         setDraft(data.draft)
         setShowDraft(true)
       }
+
       if (Array.isArray(data.tasks)) setTasks(data.tasks)
     } catch {
       setMessages(prev => [
@@ -201,10 +206,14 @@ function App() {
 
   async function updateTask(id, action) {
     const previousTasks = tasks
-    const newStatus = action === 'complete' ? 'completed' : 'dismissed'
+    const newStatus =
+      action === 'complete' ? 'completed' :
+      action === 'restore' ? 'pending' : 'dismissed'
 
     setTasks(prev =>
-      prev.map(task => task.id === id ? { ...task, status: newStatus } : task)
+      prev.map(task =>
+        task.id === id ? { ...task, status: newStatus } : task
+      )
     )
 
     setSelectedTask(prev =>
@@ -213,24 +222,30 @@ function App() {
 
     try {
       const response = await fetch(`${API_URL}/api/tasks/${id}/${action}`, {
-        method: 'POST'
+        method: action === 'restore' ? 'PUT' : 'POST'
       })
+
       if (!response.ok) throw new Error('Task update failed')
+
+      const taskTitle =
+        previousTasks.find(task => task.id === id)?.title || 'Task'
 
       setMessages(prev => [
         ...prev,
         {
           role: 'assistant',
           text: action === 'complete'
-            ? `Task marked completed: ${previousTasks.find(t => t.id === id)?.title || 'Task'}`
-            : `Task dismissed: ${previousTasks.find(t => t.id === id)?.title || 'Task'}`
+            ? `Task marked completed: ${taskTitle}`
+            : action === 'restore'
+              ? `Task restored to pending: ${taskTitle}`
+              : `Task dismissed: ${taskTitle}`
         }
       ])
 
-      loadTasks()
+      await loadTasks()
     } catch {
       setTasks(previousTasks)
-      setSelectedTask(previousTasks.find(t => t.id === id) || null)
+      setSelectedTask(previousTasks.find(task => task.id === id) || null)
       setNotice('Could not update task. Please try again.')
     }
   }
@@ -239,6 +254,7 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/api/email/connect`)
       if (!response.ok) throw new Error('Email connection unavailable')
+
       const data = await response.json()
       if (data.url) window.location.href = data.url
       else checkBackend()
@@ -250,18 +266,25 @@ function App() {
   async function approveDraft() {
     if (!draft) return
 
+    if (!draft.to || !draft.subject || !draft.body?.trim()) {
+      setNotice('Draft is incomplete. Please do not send it.')
+      return
+    }
+
     try {
       const response = await fetch(`${API_URL}/api/email/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...draft, approved: true })
       })
+
       if (!response.ok) throw new Error('Send failed')
 
       setMessages(prev => [
         ...prev,
         { role: 'assistant', text: 'Your approved email was submitted successfully.' }
       ])
+
       setDraft(null)
       setShowDraft(false)
       setNotice('Approved email submitted.')
@@ -271,9 +294,10 @@ function App() {
   }
 
   const visibleTasks = tasks.filter(task => {
-    const matchesSearch = `${task.title} ${task.description} ${task.source}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
+    const matchesSearch =
+      `${task.title || ''} ${task.description || ''} ${task.source || ''}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
 
     if (!matchesSearch) return false
     if (activeView === 'pending') return task.status === 'pending'
@@ -321,7 +345,11 @@ function App() {
           <span className={`connection-indicator ${backendStatus === 'Connected' ? 'is-online' : ''}`}>
             <i /> {backendStatus}
           </span>
-          <button className="refresh-button" onClick={() => { checkBackend(); loadTasks() }} title="Refresh">↻</button>
+          <button
+            className="refresh-button"
+            onClick={() => { checkBackend(); loadTasks() }}
+            title="Refresh"
+          >↻</button>
           <div className="user-avatar">S</div>
         </div>
       </header>
@@ -335,30 +363,39 @@ function App() {
           </button>
 
           <div className="nav-label">WORKSPACE</div>
+
           <button className={`nav-item ${activeView === 'inbox' ? 'active' : ''}`} onClick={() => selectView('inbox')}>
             <span>✉</span> Inbox <b>{tasks.length}</b>
           </button>
+
           <button className={`nav-item ${activeView === 'pending' ? 'active' : ''}`} onClick={() => selectView('pending')}>
             <span>◷</span> Pending tasks <b>{pendingTasks.length}</b>
           </button>
+
           <button className={`nav-item ${activeView === 'completed' ? 'active' : ''}`} onClick={() => selectView('completed')}>
             <span>✓</span> Completed <b>{completedTasks.length}</b>
           </button>
+
           <button className={`nav-item ${activeView === 'dismissed' ? 'active' : ''}`} onClick={() => selectView('dismissed')}>
             <span>—</span> Dismissed <b>{dismissedTasks.length}</b>
           </button>
 
           <div className="nav-label nav-label-spaced">ASSISTANT</div>
+
           <button className={`nav-item ${activeView === 'chat' ? 'active' : ''}`} onClick={() => selectView('chat')}>
             <span>✦</span> AI Assistant
           </button>
+
           <button className={`nav-item ${activeView === 'settings' ? 'active' : ''}`} onClick={() => selectView('settings')}>
             <span>⚙</span> System status
           </button>
 
           <div className="sidebar-bottom">
             <div className="monitor-card">
-              <div className="monitor-heading"><span className={monitoring === 'Active' ? 'pulse-dot' : 'offline-dot'} /> AI Monitoring</div>
+              <div className="monitor-heading">
+                <span className={monitoring === 'Active' ? 'pulse-dot' : 'offline-dot'} />
+                AI Monitoring
+              </div>
               <p>{monitoring === 'Active' ? 'Watching for important emails' : 'Monitoring not active'}</p>
             </div>
             <div className="sidebar-footer">GoTec.AI · Personal workspace</div>
@@ -382,16 +419,15 @@ function App() {
                         : 'Review and manage your email-related tasks'}
               </p>
             </div>
-            <button className="subtle-button" onClick={() => { checkBackend(); loadTasks() }}>↻ Refresh</button>
+            <button className="subtle-button" onClick={() => { checkBackend(); loadTasks() }}>
+              ↻ Refresh
+            </button>
           </div>
 
           {selectedTask ? (
             <section className="email-reader">
               <div className="reader-toolbar">
-                <button
-                  className="reader-back"
-                  onClick={() => setSelectedTask(null)}
-                >
+                <button className="reader-back" onClick={() => setSelectedTask(null)}>
                   ← Back to {activeView === 'inbox' ? 'Inbox' : viewTitle}
                 </button>
                 <span className={`status-tag ${selectedTask.status === 'pending' ? 'good' : ''}`}>
@@ -410,7 +446,9 @@ function App() {
                 <div className="reader-ai-heading">✦ GoTec.AI task analysis</div>
                 <h3>{selectedTask.title}</h3>
                 <p>{selectedTask.description || 'No AI summary available.'}</p>
-                <div className="reader-due">Deadline: {selectedTask.due || 'Not specified'}</div>
+                <div className="reader-due">
+                  Deadline: {selectedTask.due || 'Not specified'}
+                </div>
               </div>
 
               <div className="reader-divider" />
@@ -423,12 +461,8 @@ function App() {
               {threadError && (
                 <div className="thread-error">
                   {threadError}
-                  <button className="subtle-button" onClick={() => {
-                    const current = selectedTask
-                    setSelectedTask(null)
-                    setTimeout(() => setSelectedTask(current), 0)
-                  }}>
-                    Try again
+                  <button className="subtle-button" onClick={() => loadTasks()}>
+                    Refresh tasks
                   </button>
                 </div>
               )}
@@ -471,10 +505,18 @@ function App() {
                       Dismiss task
                     </button>
                   </>
+                ) : selectedTask.status === 'dismissed' ? (
+                  <>
+                    <span className="reader-final-status">This task is dismissed.</span>
+                    <button
+                      className="primary-action"
+                      onClick={() => updateTask(selectedTask.id, 'restore')}
+                    >
+                      ↻ Restore Task
+                    </button>
+                  </>
                 ) : (
-                  <span className="reader-final-status">
-                    This task is {selectedTask.status}.
-                  </span>
+                  <span className="reader-final-status">This task is completed.</span>
                 )}
               </div>
             </section>
@@ -488,11 +530,17 @@ function App() {
               ].map(([name, status, detail]) => (
                 <div className="setting-row" key={name}>
                   <div className="setting-symbol">✦</div>
-                  <div className="setting-copy"><strong>{name}</strong><span>{detail}</span></div>
-                  <span className={`status-tag ${status === 'Connected' || status === 'Active' ? 'good' : 'bad'}`}>{status}</span>
+                  <div className="setting-copy">
+                    <strong>{name}</strong><span>{detail}</span>
+                  </div>
+                  <span className={`status-tag ${status === 'Connected' || status === 'Active' ? 'good' : 'bad'}`}>
+                    {status}
+                  </span>
                 </div>
               ))}
-              <button className="primary-action" onClick={connectEmail}>Connect Gmail account</button>
+              <button className="primary-action" onClick={connectEmail}>
+                Connect Gmail account
+              </button>
             </div>
           ) : activeView === 'chat' ? (
             <div className="chat-focus">
@@ -507,7 +555,9 @@ function App() {
           ) : (
             <>
               <div className="list-toolbar">
-                <div className="list-count">{visibleTasks.length} {visibleTasks.length === 1 ? 'item' : 'items'}</div>
+                <div className="list-count">
+                  {visibleTasks.length} {visibleTasks.length === 1 ? 'item' : 'items'}
+                </div>
                 <div className="filter-label">Sorted by latest activity</div>
               </div>
 
@@ -517,8 +567,16 @@ function App() {
                 <div className="empty-inbox">
                   <div className="empty-icon">✉</div>
                   <h3>{search ? 'No matching items' : 'Nothing here yet'}</h3>
-                  <p>{search ? 'Try another search term.' : 'Your AI assistant will show actionable email tasks here when they are detected.'}</p>
-                  {activeView === 'inbox' && <button className="primary-action" onClick={connectEmail}>Connect Gmail</button>}
+                  <p>
+                    {search
+                      ? 'Try another search term.'
+                      : 'Your AI assistant will show actionable email tasks here when they are detected.'}
+                  </p>
+                  {activeView === 'inbox' && (
+                    <button className="primary-action" onClick={connectEmail}>
+                      Connect Gmail
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="email-list">
@@ -528,14 +586,18 @@ function App() {
                       key={task.id}
                       onClick={() => setSelectedTask(task)}
                     >
-                      <span className="mail-symbol">{task.status === 'completed' ? '✓' : task.status === 'dismissed' ? '—' : '✉'}</span>
+                      <span className="mail-symbol">
+                        {task.status === 'completed' ? '✓' : task.status === 'dismissed' ? '—' : '✉'}
+                      </span>
                       <span className="email-main">
                         <strong>{task.source || 'Email sender'}</strong>
                         <span className="email-subject">{task.title}</span>
                         <span className="email-preview">{task.description || 'No additional details available.'}</span>
                       </span>
                       <span className="email-meta">
-                        <span className={`priority-tag ${(task.priority || 'medium').toLowerCase()}`}>{task.priority || 'Medium'}</span>
+                        <span className={`priority-tag ${(task.priority || 'medium').toLowerCase()}`}>
+                          {task.priority || 'Medium'}
+                        </span>
                         <span className="due-label">{task.due || 'No deadline'}</span>
                       </span>
                     </button>
@@ -549,7 +611,10 @@ function App() {
         <aside className="assistant-panel">
           <div className="assistant-header">
             <div className="assistant-orb small">✦</div>
-            <div><strong>GoTec.AI Assistant</strong><span><i /> Proactive assistant</span></div>
+            <div>
+              <strong>GoTec.AI Assistant</strong>
+              <span><i /> Proactive assistant</span>
+            </div>
             <button title="Open chat" onClick={() => selectView('chat')}>↗</button>
           </div>
 
@@ -565,20 +630,28 @@ function App() {
           <div className="alert-heading"><span>✦</span> Proactive alerts</div>
           <div className="mini-alerts">
             {pendingTasks.slice(0, 3).map(task => (
-              <button className="mini-alert" key={task.id} onClick={() => { setActiveView('inbox'); setSelectedTask(task) }}>
+              <button
+                className="mini-alert"
+                key={task.id}
+                onClick={() => { setActiveView('inbox'); setSelectedTask(task) }}
+              >
                 <span className={`alert-priority ${(task.priority || 'medium').toLowerCase()}`} />
                 <strong>{task.title}</strong>
                 <span>{task.due || 'No deadline'} · {task.priority || 'Medium'} priority</span>
               </button>
             ))}
-            {pendingTasks.length === 0 && <p className="no-alerts">No pending alerts. Your inbox is clear.</p>}
+            {pendingTasks.length === 0 && (
+              <p className="no-alerts">No pending alerts. Your inbox is clear.</p>
+            )}
           </div>
 
           <div className="quick-chat-heading">Ask your assistant</div>
           <ChatMessages messages={messages.slice(-8)} sending={sending} compact />
           <ChatForm message={message} setMessage={setMessage} sendMessage={sendMessage} sending={sending} compact />
 
-          <div className="assistant-disclaimer">AI suggestions are for review. Email sending requires your approval.</div>
+          <div className="assistant-disclaimer">
+            AI suggestions are for review. Email sending requires your approval.
+          </div>
         </aside>
       </div>
 
@@ -596,8 +669,16 @@ function App() {
             <label>Message</label>
             <textarea value={draft.body || ''} readOnly rows={7} />
             <div className="modal-actions">
-              <button className="primary-action" onClick={approveDraft}>Approve & Send</button>
-              <button className="subtle-button" onClick={() => setShowDraft(false)}>Cancel</button>
+              <button
+                className="primary-action"
+                onClick={approveDraft}
+                disabled={!draft.to || !draft.subject || !draft.body?.trim()}
+              >
+                Approve & Send
+              </button>
+              <button className="subtle-button" onClick={() => setShowDraft(false)}>
+                Cancel
+              </button>
             </div>
           </div>
         </div>
@@ -612,7 +693,10 @@ function ChatMessages({ messages, sending, compact = false }) {
       {messages.map((item, index) => (
         <div className={`chat-bubble ${item.role}`} key={index}>
           <span className="bubble-avatar">{item.role === 'user' ? 'You' : '✦'}</span>
-          <div><strong>{item.role === 'user' ? 'You' : 'GoTec.AI'}</strong><p>{item.text}</p></div>
+          <div>
+            <strong>{item.role === 'user' ? 'You' : 'GoTec.AI'}</strong>
+            <p>{item.text}</p>
+          </div>
         </div>
       ))}
       {sending && <div className="typing-indicator">GoTec.AI is thinking…</div>}
@@ -629,7 +713,9 @@ function ChatForm({ message, setMessage, sendMessage, sending, compact = false }
         placeholder="Ask about emails or tasks…"
         disabled={sending}
       />
-      <button type="submit" disabled={sending || !message.trim()} aria-label="Send message">↑</button>
+      <button type="submit" disabled={sending || !message.trim()} aria-label="Send message">
+        ↑
+      </button>
     </form>
   )
 }
