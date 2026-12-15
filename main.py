@@ -41,6 +41,13 @@ MCP_SERVER_FILE = BASE_DIR / "gmail_mcp_server.py"
 
 MONITOR_INTERVAL = 60
 MAX_EMAILS_PER_SCAN = 30
+MCP_TIMEOUT_SECONDS = 30
+
+# Limits to control unnecessary AI token usage.
+MAX_EMAIL_BODY_FOR_AI = 6000
+MAX_THREAD_CONTEXT_CHARS = 8000
+MAX_THREAD_MESSAGES = 10
+MAX_THREAD_MESSAGE_CHARS = 1200
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,8 +66,12 @@ monitoring_active = False
 # ==================================================
 
 def get_db():
-    connection = sqlite3.connect(DB_FILE)
+    connection = sqlite3.connect(
+        DB_FILE,
+        timeout=10,
+    )
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 10000")
     return connection
 
 
@@ -186,6 +197,15 @@ def add_task(
 
 
 def update_task_status(task_id, status):
+    allowed_statuses = {
+        "pending",
+        "completed",
+        "dismissed",
+    }
+
+    if status not in allowed_statuses:
+        return False
+
     with get_db() as db:
         cursor = db.execute(
             "UPDATE tasks SET status = ? WHERE id = ?",
@@ -246,54 +266,68 @@ async def call_mcp_tool(tool_name, arguments=None):
         env=os.environ.copy(),
     )
 
-    async with stdio_client(server_params) as (
-        read_stream,
-        write_stream,
-    ):
+    try:
+        # Timeout covers MCP startup, initialization and tool call.
+        async with asyncio.timeout(MCP_TIMEOUT_SECONDS):
 
-        async with ClientSession(
-            read_stream,
-            write_stream,
-        ) as session:
+            async with stdio_client(server_params) as (
+                read_stream,
+                write_stream,
+            ):
 
-            await session.initialize()
+                async with ClientSession(
+                    read_stream,
+                    write_stream,
+                ) as session:
 
-            result = await session.call_tool(
-                tool_name,
-                arguments=arguments or {},
-            )
+                    await session.initialize()
 
-            if getattr(result, "isError", False):
-                raise RuntimeError(
-                    f"MCP tool failed: {tool_name}"
-                )
+                    result = await session.call_tool(
+                        tool_name,
+                        arguments=arguments or {},
+                    )
 
-            structured = (
-                getattr(result, "structuredContent", None)
-                or getattr(result, "structured_content", None)
-            )
+                    if getattr(result, "isError", False):
+                        raise RuntimeError(
+                            f"MCP tool failed: {tool_name}"
+                        )
 
-            if structured is not None:
-                return structured
+                    structured = (
+                        getattr(result, "structuredContent", None)
+                        or getattr(result, "structured_content", None)
+                    )
 
-            for item in getattr(result, "content", []):
+                    if structured is not None:
+                        return structured
 
-                text_value = getattr(item, "text", None)
+                    for item in getattr(result, "content", []):
 
-                if text_value:
-                    try:
-                        return json.loads(text_value)
+                        text_value = getattr(item, "text", None)
 
-                    except json.JSONDecodeError:
-                        return {
-                            "success": False,
-                            "error": text_value,
-                        }
+                        if text_value:
+                            try:
+                                return json.loads(text_value)
 
-            return {
-                "success": False,
-                "error": "Empty MCP response.",
-            }
+                            except json.JSONDecodeError:
+                                return {
+                                    "success": False,
+                                    "error": text_value,
+                                }
+
+                    return {
+                        "success": False,
+                        "error": "Empty MCP response.",
+                    }
+
+    except TimeoutError as exc:
+        logger.error(
+            "MCP tool timed out after %s seconds: %s",
+            MCP_TIMEOUT_SECONDS,
+            tool_name,
+        )
+        raise RuntimeError(
+            f"MCP tool timed out: {tool_name}"
+        ) from exc
 
 
 # ==================================================
@@ -345,10 +379,13 @@ def analyze_email(email):
         or email.get("snippet", "")
     )
 
+    # Limit text sent to Gemini.
+    ai_body = body[:MAX_EMAIL_BODY_FOR_AI]
+
     email_input = {
         "subject": subject,
         "from": sender,
-        "body": body,
+        "body": ai_body,
     }
 
     try:
@@ -361,7 +398,7 @@ def analyze_email(email):
     # Rule-based fallback if Gemini is unavailable.
     if result is None:
 
-        combined = f"{subject}\n{body}".lower()
+        combined = f"{subject}\n{ai_body}".lower()
 
         if not any(
             keyword in combined
@@ -412,14 +449,16 @@ def analyze_email(email):
     clean_body = re.sub(
         r"\s+",
         " ",
-        body,
+        ai_body,
     ).strip()
 
     if len(clean_body) > 450:
         clean_body = clean_body[:450] + "..."
 
-    summary = result.get("summary", "")
-    suggested_action = result.get("suggested_action", "")
+    summary = str(result.get("summary", ""))[:500]
+    suggested_action = str(
+        result.get("suggested_action", "")
+    )[:500]
 
     description = (
         f"From: {sender}\n"
@@ -430,13 +469,12 @@ def analyze_email(email):
 
     return {
         "title": (
-            result.get("title")
-            or f"Review email: {subject}"
+            str(result.get("title") or f"Review email: {subject}")[:250]
         ),
         "description": description,
         "priority": priority,
         "source": sender,
-        "due": result.get("due", "Not specified"),
+        "due": str(result.get("due", "Not specified"))[:100],
     }
 
 
@@ -463,26 +501,50 @@ async def enrich_email_with_thread_context(email):
             return email
 
         context_parts = []
+        total_chars = 0
 
-        for item in messages[-10:]:
+        # Use recent messages only.
+        for item in messages[-MAX_THREAD_MESSAGES:]:
 
-            sender = item.get("from", "Unknown")
-            subject = item.get("subject", "")
-            body = item.get("body", "")
+            sender = str(item.get("from", "Unknown"))[:200]
+            subject = str(item.get("subject", ""))[:250]
+            body = str(item.get("body", ""))
 
-            context_parts.append(
+            remaining = (
+                MAX_THREAD_CONTEXT_CHARS - total_chars
+            )
+
+            if remaining <= 0:
+                break
+
+            message_text = (
                 f"From: {sender}\n"
                 f"Subject: {subject}\n"
                 f"Message: {body}"
             )
 
-        email = dict(email)
+            message_text = message_text[
+                :min(MAX_THREAD_MESSAGE_CHARS, remaining)
+            ]
 
-        email["body"] = (
-            email.get("body", "")
-            + "\n\nRELATED EMAIL THREAD:\n"
-            + "\n\n".join(context_parts)
-        )
+            context_parts.append(message_text)
+            total_chars += len(message_text)
+
+        if context_parts:
+            email = dict(email)
+
+            original_body = str(email.get("body", ""))
+
+            email["body"] = (
+                original_body
+                + "\n\nRELATED EMAIL THREAD:\n"
+                + "\n\n".join(context_parts)
+            )
+
+            # Final safety limit before AI analysis.
+            email["body"] = email["body"][
+                :MAX_EMAIL_BODY_FOR_AI
+            ]
 
     except Exception:
         logger.exception(
@@ -507,6 +569,8 @@ async def monitor_emails():
         try:
 
             if TOKEN_FILE.exists():
+
+                monitoring_active = True
 
                 result = await call_mcp_tool(
                     "search_emails",
@@ -567,6 +631,7 @@ async def monitor_emails():
                                     task_data["title"],
                                 )
 
+                        # Record processed message to prevent duplicate alerts.
                         with get_db() as db:
 
                             db.execute("""
@@ -587,6 +652,9 @@ async def monitor_emails():
                         result.get("error"),
                     )
 
+            else:
+                monitoring_active = False
+
         except asyncio.CancelledError:
             logger.info("Email monitoring stopped.")
             raise
@@ -596,6 +664,7 @@ async def monitor_emails():
                 "Background email monitoring error."
             )
 
+        # Wait before the next scan. Cancellation can stop this sleep.
         await asyncio.sleep(MONITOR_INTERVAL)
 
 
@@ -1025,6 +1094,12 @@ def send_approved_email(request: EmailSendRequest):
         raise HTTPException(
             status_code=403,
             detail="Explicit user approval is required before sending.",
+        )
+
+    if not request.to or not request.subject or not request.body:
+        raise HTTPException(
+            status_code=400,
+            detail="Recipient, subject and body are required.",
         )
 
     try:
