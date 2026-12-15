@@ -2,7 +2,7 @@
 
 An AI-powered personal assistant that monitors email activity, identifies tasks requiring attention, prioritizes them, and proactively initiates conversations, reminders, and alerts.
 
-Built as an AI Engineer Technical Assessment project for GoTec.AI.
+Developed as an AI Engineer Technical Assessment project for GoTec.AI.
 
 ## 1. Project Overview
 
@@ -10,7 +10,13 @@ Traditional chatbots wait for users to ask questions. This project takes a proac
 
 The assistant analyzes incoming emails, considers related email threads, identifies actionable tasks, assigns priorities, and notifies the user without waiting for a prompt.
 
-The application combines a React frontend, FastAPI backend, Gmail integration through the Model Context Protocol (MCP), Google Gemini for AI-powered analysis, and SQLite for persistent task and conversation storage.
+The application combines:
+
+- React.js frontend
+- FastAPI backend
+- Gmail integration through Model Context Protocol (MCP)
+- Google Gemini for AI-powered email analysis
+- SQLite for persistent task and conversation storage
 
 ## 2. Technology Stack
 
@@ -21,88 +27,105 @@ The application combines a React frontend, FastAPI backend, Gmail integration th
 | Email Integration | Gmail API, MCP |
 | AI / LLM | Google Gemini |
 | Database | SQLite |
-| API Communication | REST |
+| API Communication | REST API |
 | Authentication | Google OAuth 2.0 |
+| Testing | Pytest |
 
 ## 3. Key Features
 
-### Email Integration
-- Connects to Gmail using Google OAuth authentication.
+### 3.1 Email Integration
+
+- Connects to Gmail using Google OAuth 2.0 authentication.
 - Retrieves and searches email messages.
 - Reads email content and related conversation threads.
-- Uses an MCP server to expose email-related tools.
+- Uses an MCP server to expose Gmail-related tools.
 
-### AI-Powered Email Analysis
+### 3.2 AI-Powered Email Analysis
+
 - Identifies emails that require user action.
 - Extracts task titles, priorities, deadlines, and summaries.
 - Suggests appropriate next actions.
 - Distinguishes actionable requests from general informational emails.
+- Uses Google Gemini for email understanding and analysis.
 
-### Proactive Background Monitoring
+### 3.3 Proactive Background Monitoring
+
 - Periodically checks the inbox for new email activity.
 - Analyzes relevant messages without requiring a user prompt.
 - Identifies pending requests and deadlines.
-- Automatically creates tasks and proactive chat notifications.
+- Automatically creates tasks for actionable emails.
+- Delivers proactive notifications through the assistant interface.
 
-### Context and Task Management
+### 3.4 Context and Task Management
+
 - Maintains conversation history.
 - Retrieves related email thread context.
 - Helps prioritize pending tasks.
 - Tracks pending, completed, and dismissed tasks.
 - Supports restoring dismissed tasks.
-- Uses task and message tracking to reduce duplicate alerts.
+- Uses message and task tracking to reduce duplicate alerts.
 
-### Action Execution
+### 3.5 Action Execution
+
 - Prepares email reply drafts.
 - Allows users to review generated replies.
 - Requires explicit user approval before sending emails.
 - Supports task completion and dismissal.
+- Keeps external email-sending actions under user control.
 
-### Reliability and Security
-- Handles missing tasks and invalid requests with appropriate API errors.
+### 3.6 Reliability and Efficiency
+
+- Applies timeouts to MCP operations.
+- Limits email and thread content sent for AI analysis.
+- Uses keyword-based fallback analysis when Gemini analysis fails.
 - Logs AI analysis failures.
-- Stores credentials in environment variables.
-- Keeps local OAuth tokens and database files out of GitHub.
-- Requires approval before external email-sending actions.
+- Handles missing tasks and invalid requests with appropriate API errors.
+- Uses task and message tracking to reduce unnecessary repeat processing.
 
-## 4. Architecture
+## 4. System Architecture
 
 ```text
-                    USER
-                      |
-                      v
-              React.js Frontend
-                      |
-                   REST API
-                      |
-                      v
-               FastAPI Backend
-                      |
-          +-----------+-----------+
-          |           |           |
-          v           v           v
-       Gemini       SQLite     Gmail MCP
-         AI        Database      Server
-                                  |
-                                  v
-                               Gmail API
-                                  |
-                                  v
-                              Email Inbox
+                      USER
+                        |
+                        v
+                React.js Frontend
+                        |
+                     REST API
+                        |
+                        v
+                 FastAPI Backend
+                        |
+          +-------------+-------------+
+          |             |             |
+          v             v             v
+      Gemini AI      SQLite       Gmail MCP
+       Analysis      Database       Server
+                                      |
+                                      v
+                                   Gmail API
+                                      |
+                                      v
+                                  Email Inbox
 
-             Background Monitoring
-                      |
-                      v
-             Email Analysis
-                      |
-                      v
-             Task Identification
-                      |
-                      v
-             Proactive Notification
-                      |
-                      v
-                 User Chat
+             Background Email Monitoring
+                        |
+                        v
+                  Email Analysis
+                        |
+                        v
+                 Thread Context
+                        |
+                        v
+                Task Identification
+                        |
+                        v
+              Priority and Deadline
+                        |
+                        v
+              Proactive Notification
+                        |
+                        v
+                   User Chat
 ```
 
 ## 5. Main Project Components
@@ -114,17 +137,19 @@ The application combines a React frontend, FastAPI backend, Gmail integration th
 | `gmail_service.py` | Gmail authentication and email operations |
 | `gmail_mcp_server.py` | MCP server exposing Gmail tools |
 | `ai_service.py` | Gemini-powered email analysis |
+| `test_main.py` | Automated backend tests |
 | `gotec_assistant.db` | Local SQLite database created by the application |
 
 ## 6. Key Design Decisions
 
-- **Single Chat Interface:** Provides a central assistant experience rather than multiple chat sessions or a previous-chat sidebar.
-- **Background Monitoring:** Checks email activity periodically so actionable events can be detected without user prompts.
+- **Single Chat Interface:** Provides one central assistant experience rather than multiple chat sessions or a previous-chat sidebar.
+- **Background Monitoring:** Periodically checks email activity so actionable events can be detected without user prompts.
 - **MCP-Based Integration:** Separates Gmail operations through an MCP server.
 - **Gemini AI Analysis:** Uses an LLM to understand email content and identify actionable tasks.
 - **SQLite Storage:** Stores task information and conversation history locally.
 - **User Approval:** Requires explicit approval before sending email replies or performing external actions.
 - **Task Lifecycle Management:** Tracks task status to support completion, dismissal, restoration, and duplicate-alert prevention.
+- **Efficiency Controls:** Limits analysis input size and applies timeouts to external MCP operations.
 
 ## 7. Project Setup
 
@@ -161,14 +186,14 @@ source .venv/Scripts/activate
 Install the required dependencies:
 
 ```bash
-pip install fastapi uvicorn python-dotenv google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2 mcp google-genai pydantic
+pip install fastapi uvicorn python-dotenv google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2 mcp google-genai pydantic pytest
 ```
 
 ### Step 3: Configure Environment Variables
 
 Create a `.env` file in the project root.
 
-Add the following configuration with your own credentials:
+Add your own credentials:
 
 ```env
 GOOGLE_CLIENT_ID=your_google_client_id
@@ -180,6 +205,8 @@ GEMINI_API_KEY=your_gemini_api_key
 Never commit `.env`, OAuth token files, or API keys to GitHub.
 
 ### Step 4: Start the Backend
+
+From the project root:
 
 ```bash
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
@@ -223,38 +250,62 @@ http://127.0.0.1:8000/oauth2callback
 
 Use a dedicated test Gmail account during development and demonstrations.
 
-## 9. Security
+## 9. Automated Testing
+
+The backend includes automated tests using Pytest.
+
+Run the tests:
+
+```bash
+python -m pytest -v
+```
+
+The current test suite covers:
+
+- Task creation.
+- Duplicate email-thread prevention.
+- Task status updates.
+- Complete, dismiss, and restore lifecycle.
+- Invalid task ID handling.
+- Chat history storage.
+
+**Latest verified result: 6 tests passed.**
+
+These tests cover core backend functionality and do not represent full end-to-end testing of every external integration.
+
+## 10. Security
 
 - API keys and OAuth secrets are stored in environment variables.
 - Local credentials and token files must not be committed.
 - Email sending requires explicit user approval.
 - A dedicated test Gmail account is used for development and demonstrations.
 - Private credentials and access tokens must never be published.
+- Sensitive configuration files and local database files are excluded from version control.
 
-## 10. Known Limitations
+## 11. Known Limitations
 
 - Advanced reasoning across a large number of related email threads can be improved.
-- More comprehensive automated tests are needed.
+- Automated test coverage currently focuses on core backend functionality.
 - Monitoring recovery and performance under external API failures require further validation.
 - Deadline interpretation and reminder handling can be improved for complex email conversations.
 - Duplicate-event detection can be strengthened for more complex email update scenarios.
 
-## 11. Future Improvements
+## 12. Future Improvements
 
 - Stronger cross-email context reasoning.
 - More intelligent deadline and reminder handling.
-- Expanded automated testing.
+- Expanded integration and end-to-end testing.
 - Improved recovery from Gmail API and LLM failures.
 - Better performance and reduced unnecessary AI calls.
 - More advanced task prioritization and notification scheduling.
 
-## 12. Assessment Demonstration
+## 13. Assessment Demonstration
 
-The demonstration will cover the following workflow:
+The demonstration covers the following workflow:
 
 1. Start the application with background email monitoring enabled.
 2. Keep the application running without sending a user prompt.
-3. Introduce a new email containing an actionable request or deadline.
+3. Introduce an email containing an actionable request or deadline.
 4. Allow the assistant to identify the required action.
 5. Retrieve and consider related email thread context.
 6. Display a proactive notification in the chat.
@@ -263,7 +314,13 @@ The demonstration will cover the following workflow:
 9. Demonstrate how the assistant tracks the task status.
 10. Prepare an email reply draft and review it before approval.
 
-## 13. Conclusion
+### Demo Video
+
+The demonstration video showcases the GoTec.AI Proactive Personal AI Assistant, including proactive email monitoring, AI-powered task prioritization, contextual chat, email draft creation, approval workflow, and task lifecycle management.
+
+[Watch GoTec.AI Demo Video – Google Drive](https://drive.google.com/drive/folders/1oHKALt5ERsLV1rNHoj_x2OwY2bzqZb_i?usp=drive_link)
+
+## 14. Conclusion
 
 This project demonstrates a proactive personal AI assistant that goes beyond conventional prompt-and-response chatbots.
 
