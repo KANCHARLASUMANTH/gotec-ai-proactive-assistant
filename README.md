@@ -3,9 +3,6 @@
 
 An AI-powered personal assistant that monitors email activity, identifies actionable tasks, prioritizes deadlines, and proactively delivers notifications without waiting for user prompts.
 
-**Developed by:** Kancharla Sumanth  
-**Assignment:** GoTec.AI – AI Engineer Technical Assessment
-
 ---
 
 ## 1. Project Overview
