@@ -693,12 +693,6 @@ The project demonstrates practical applications of artificial intelligence, full
 
 **Kancharla Sumanth**
 
-B.Tech – Computer Science and Design (AIML)
-
-Vel Tech University
-
 GitHub: https://github.com/KANCHARLASUMANTH
 
-## License
 
-Developed as an AI Engineer Technical Assessment submission for GoTec.AI.
