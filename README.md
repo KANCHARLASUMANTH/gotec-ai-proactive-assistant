@@ -1,91 +1,95 @@
 
-# GoTec.AI – Proactive Personal AI Assistant
+# GoTec.AI — Proactive Personal AI Assistant
 
-An AI-powered personal assistant that monitors email activity, identifies actionable tasks, prioritizes deadlines, and proactively delivers notifications without waiting for user prompts.
-
----
+An AI-powered personal assistant that monitors email activity, identifies actionable tasks, extracts deadlines, prioritizes responsibilities, and proactively delivers notifications without waiting for user prompts.
 
 ## 1. Project Overview
 
-Traditional AI chatbots respond only when users provide a prompt. GoTec.AI takes a proactive approach by continuously monitoring email activity, identifying important requests, extracting deadlines, and notifying users automatically.
+GoTec.AI is a full-stack proactive AI assistant designed to go beyond traditional prompt-and-response chatbots.
 
-The assistant combines email integration, artificial intelligence, conversation context, task management, and approval-based action execution in a single interactive application.
+The application continuously monitors Gmail activity, analyzes incoming emails, retrieves related email conversations, identifies actionable requests, and automatically creates tasks and notifications.
+
+The system combines artificial intelligence, Model Context Protocol (MCP), email integration, conversation context, persistent storage, and human-in-the-loop action execution.
 
 ## 2. Project Objectives
 
 - Monitor incoming emails automatically.
 - Identify actionable requests and important deadlines.
-- Generate proactive alerts without user prompts.
-- Understand email content and related conversation threads.
+- Generate proactive notifications without user prompts.
+- Analyze emails and related conversation threads.
 - Prioritize tasks based on urgency.
 - Maintain conversation context.
-- Track pending, completed, and dismissed tasks.
+- Manage pending, completed, and dismissed tasks.
 - Prevent duplicate task creation.
-- Generate email reply drafts.
+- Prepare email reply drafts.
 - Require explicit user approval before sending emails.
+- Provide an interactive and user-friendly interface.
 
 ## 3. Technology Stack
 
 | Component | Technology |
 |---|---|
-| Frontend | React.js, Vite |
+| Frontend | React.js, Vite, CSS |
 | Backend | Python, FastAPI |
+| ASGI Server | Uvicorn |
 | Artificial Intelligence | Google Gemini |
-| Email Integration | Gmail API |
 | Tool Integration | Model Context Protocol (MCP) |
-| Database | SQLite |
+| MCP Server | FastMCP |
+| Email Integration | Gmail API |
 | Authentication | Google OAuth 2.0 |
-| Communication | REST API |
-| Testing | Pytest |
+| Database | SQLite |
+| API Communication | REST API |
+| Markdown Rendering | React Markdown |
+| Automated Testing | Pytest |
 | Version Control | Git and GitHub |
-| Development Environment | Visual Studio Code |
 
 ## 4. Key Features
 
-### 4.1 Modern User Interface
+### 4.1 Interactive User Interface
 
-- Interactive workspace dashboard.
 - Single AI assistant chat session.
-- Email task inbox.
+- Interactive workspace dashboard.
+- Task inbox.
 - Pending, completed, and dismissed task views.
 - Task completion statistics.
-- Priority alerts.
-- Deadline tracking.
+- Priority indicators.
+- Deadline information.
+- Notification panel.
 - System status monitoring.
-- Notification indicators.
 
 ### 4.2 Gmail Integration
 
-- Gmail account connection using OAuth 2.0.
-- Email retrieval and search.
-- Email content analysis.
+- Gmail account connection through OAuth 2.0.
+- Email search and retrieval.
+- Individual email content extraction.
 - Related email thread retrieval.
 - Gmail operations through MCP tools.
 
 ### 4.3 Proactive Email Monitoring
 
-- Background monitoring of incoming emails.
-- Automatic identification of actionable emails.
+- Background monitoring of recent emails.
+- Automatic identification of actionable requests.
 - Task creation without user interaction.
 - Automatic priority and deadline extraction.
-- Proactive notifications inside the assistant interface.
+- Persistent proactive notifications.
+- Previously processed email detection.
 
 ### 4.4 AI-Powered Reasoning
 
-Google Gemini is used to:
+Google Gemini is used for:
 
-- Understand email content.
-- Identify actionable requests.
-- Generate task summaries.
-- Extract deadlines.
-- Assign task priorities.
-- Recommend next actions.
-- Answer questions about email tasks.
-- Understand follow-up questions using conversation context.
+- Email content understanding.
+- Actionable request identification.
+- Task title generation.
+- Email summarization.
+- Deadline extraction.
+- Task prioritization.
+- Suggested next actions.
+- Contextual conversation responses.
 
 ### 4.5 Conversation Context Management
 
-The assistant maintains conversation history and uses available task information to answer contextual questions.
+The assistant uses recent conversation history and stored task information to provide contextual responses.
 
 Example:
 
@@ -99,65 +103,74 @@ Assistant: Identifies the referenced task and provides its deadline.
 
 ### 4.6 Task Lifecycle Management
 
-The application supports:
+Tasks support the following lifecycle states:
 
-- Pending tasks.
-- Completed tasks.
-- Dismissed tasks.
-- Task restoration.
-- Task status updates.
-- Duplicate email-thread prevention.
-- Persistent task storage.
+- Pending
+- Completed
+- Dismissed
+
+Completed and dismissed tasks can be restored to pending status.
+
+The application uses Gmail message IDs and thread IDs to reduce duplicate task creation and repeated notifications.
 
 ### 4.7 Email Draft and Approval Workflow
 
-The assistant prepares email reply drafts and displays a review dialog containing:
+The assistant prepares email reply drafts based on user requests.
+
+The review dialog displays:
 
 - Recipient.
 - Subject.
-- Editable email message.
+- Message body.
 - Approve & Send button.
 - Cancel button.
 
-Email sending requires explicit user approval.
+The backend requires explicit user approval before sending an email.
 
-### 4.8 Reliability and Efficiency
+The current draft preview is read-only. Unsuitable drafts should be cancelled and regenerated before approval.
+
+### 4.8 Notifications
+
+- Persistent task notifications.
+- Read and unread notification tracking.
+- Automatic notification retrieval.
+- Priority-based task information.
+- Mark individual notifications as read.
+- Mark all notifications as read.
+
+### 4.9 Reliability and Efficiency
 
 - MCP operation timeouts.
-- AI input size limitations.
+- Bounded AI input sizes.
 - Keyword-based fallback analysis.
-- Error handling and logging.
-- Duplicate task prevention.
-- Persistent task and conversation storage.
-- Reduced unnecessary email processing.
+- Duplicate email detection.
+- Background monitoring error handling.
+- Persistent database storage.
+- Error logging.
+- Reduced unnecessary repeated AI processing.
 
 ## 5. System Architecture
 
-```text
-                     USER
-                       |
-                       v
-               React.js Frontend
-                       |
-                    REST API
-                       |
-                       v
-                FastAPI Backend
-                       |
-        +--------------+--------------+
-        |              |              |
-        v              v              v
-    Gemini AI       SQLite        Gmail MCP
-     Service        Database        Server
-                                      |
-                                      v
-                                   Gmail API
-                                      |
-                                      v
-                                  Email Inbox
+```mermaid
+flowchart TD
+    U[User] --> F[React Frontend]
+    F <-->|REST API| B[FastAPI Backend]
+    B --> M[Background Email Monitor]
+    B --> A[Google Gemini AI]
+    B <--> D[(SQLite Database)]
+    M --> C[MCP Client]
+    B --> C
+    C <-->|stdio| S[Gmail MCP Server]
+    S --> G[Gmail API]
+    M --> A
+    M --> D
+    D --> N[Persistent Notifications]
+    N --> B
+    B -->|Proactive Updates| F
+    B -->|Approved Email Sending| G
 ```
 
-### Proactive Monitoring Workflow
+### Proactive Email Monitoring Workflow
 
 ```text
 Incoming Email
@@ -169,10 +182,13 @@ Background Email Monitoring
 MCP Email Retrieval
       |
       v
-Email and Thread Analysis
+Previously Processed Message Check
       |
       v
-Gemini AI Processing
+Related Email Thread Retrieval
+      |
+      v
+Gemini AI Analysis
       |
       v
 Actionable Task Identification
@@ -202,69 +218,91 @@ User Requests Email Reply
 Prepare Email Draft
           |
           v
-Display Review Dialog
+Display Draft Review Dialog
           |
           v
-     User Decision
-       /       \
-      /         \
- Approve       Cancel
-    |             |
-    v             v
-Send Email    No Email Sent
+      User Decision
+       /         \
+      /           \
+   Approve       Cancel
+      |             |
+      v             v
+Backend Approval   No Email Sent
+     Check
+      |
+      v
+ Send Email
 ```
 
 ## 6. Project Structure
 
 ```text
 GoTec-AI-Assistant/
-|
-|-- frontend/
-|-- main.py
-|-- ai_service.py
-|-- gmail_service.py
-|-- gmail_mcp_server.py
-|-- notification_service.py
-|-- run.py
-|-- test_main.py
-|-- package.json
-|-- package-lock.json
-|-- README.md
-|-- .gitignore
-|
-|-- .env                  # Local configuration only
-|-- token.json            # Local authentication only
-|-- gotec_assistant.db    # Local database
+│
+├── backend/
+│   ├── main.py
+│   ├── ai_service.py
+│   ├── gmail_service.py
+│   ├── gmail_mcp_server.py
+│   ├── notification_service.py
+│   ├── run.py
+│   ├── test_main.py
+│   ├── .env
+│   ├── token.json
+│   └── gotec_assistant.db
+│
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── App.jsx
+│   │   ├── App.css
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── eslint.config.js
+│   └── vite.config.js
+│
+├── .venv/
+├── .gitignore
+└── README.md
 ```
 
-Sensitive configuration files, authentication tokens, local databases, virtual environments, and installed dependencies should not be committed to GitHub.
+Note: `.env`, `token.json`, `gotec_assistant.db`, and `.venv` are local-only files and directories. They must not be committed to a public repository.
 
 ## 7. Project Components
 
-| File | Description |
+| File | Responsibility |
 |---|---|
-| main.py | FastAPI application, API routes, background monitoring, chat and task management |
-| ai_service.py | Gemini AI integration and email analysis |
-| gmail_service.py | Gmail authentication and email operations |
-| gmail_mcp_server.py | MCP server and Gmail tools |
-| notification_service.py | Notification management |
-| run.py | Backend execution helper |
-| test_main.py | Automated backend test cases |
-| frontend/ | React user interface |
-| gotec_assistant.db | Local SQLite database |
+| backend/main.py | FastAPI application, API routes, monitoring, chat and task management |
+| backend/ai_service.py | Gemini integration, AI analysis and contextual responses |
+| backend/gmail_service.py | Gmail authentication, email retrieval, draft creation and sending |
+| backend/gmail_mcp_server.py | MCP server exposing Gmail tools |
+| backend/notification_service.py | Persistent notification management |
+| backend/run.py | Backend execution helper |
+| backend/test_main.py | Automated backend test cases |
+| frontend/src/App.jsx | Main application interface |
+| frontend/src/App.css | Application component styling |
+| frontend/src/index.css | Global styling |
+| frontend/package.json | Frontend dependency configuration |
+| backend/gotec_assistant.db | Local SQLite database |
 | README.md | Project documentation |
 
 ## 8. Installation and Setup
 
 ### Prerequisites
 
-- Python 3.13 or compatible version
-- Node.js
-- npm
-- Git
-- Google Cloud account
-- Gmail API credentials
-- Google Gemini API key
+- Python 3.13 or compatible version.
+- Node.js compatible with the installed Vite version.
+- npm.
+- Git.
+- Google Cloud account.
+- Gmail API credentials.
+- Google OAuth 2.0 credentials.
+- Google Gemini API key.
+- Dedicated Gmail test account.
 
 ### Step 1: Clone the Repository
 
@@ -273,7 +311,9 @@ git clone https://github.com/KANCHARLASUMANTH/gotec-ai-proactive-assistant.git
 cd gotec-ai-proactive-assistant
 ```
 
-### Step 2: Create a Virtual Environment
+### Step 2: Create a Python Virtual Environment
+
+Run from the project root:
 
 ```bash
 python -m venv .venv
@@ -299,45 +339,37 @@ Activate the environment again:
 .\.venv\Scripts\Activate.ps1
 ```
 
+For macOS or Linux:
+
+```bash
+source .venv/bin/activate
+```
+
 ### Step 4: Install Backend Dependencies
 
 ```bash
-python -m pip install fastapi uvicorn python-dotenv google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2 mcp google-genai pydantic pytest httpx
+python -m pip install fastapi uvicorn python-dotenv google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2 mcp google-genai pydantic pytest
 ```
 
-### Step 5: Configure Environment Variables
-
-Create a `.env` file in the project root.
-
-```env
-GOOGLE_CLIENT_ID=your_google_client_id
-GOOGLE_CLIENT_SECRET=your_google_client_secret
-GOOGLE_REDIRECT_URI=http://127.0.0.1:8000/oauth2callback
-GEMINI_API_KEY=your_gemini_api_key
-```
-
-Replace the placeholder values with your own credentials.
-
-Never expose actual credentials in the repository.
+The current project uses explicit dependency installation because a Python requirements file has not yet been included.
 
 ## 9. Gmail API Configuration
 
 1. Open Google Cloud Console.
-2. Create a new project.
+2. Create or select a Google Cloud project.
 3. Enable the Gmail API.
 4. Configure the OAuth consent screen.
-5. Add a dedicated test Gmail account as a test user.
+5. Add a dedicated Gmail test account as an authorized test user.
 6. Create OAuth 2.0 credentials.
 7. Select Web Application as the application type.
-8. Configure the authorized redirect URI:
+8. Add the following authorized redirect URI:
 
 ```text
 http://127.0.0.1:8000/oauth2callback
 ```
 
-9. Add the client ID and client secret to the `.env` file.
-10. Start the application.
-11. Connect the Gmail account through the application.
+9. Copy the OAuth client ID and client secret.
+10. Configure the backend environment variables.
 
 Google Cloud Console:
 
@@ -347,108 +379,228 @@ https://console.cloud.google.com/
 
 1. Open Google AI Studio.
 2. Create a Gemini API key.
-3. Add the API key to the `.env` file.
-
-```env
-GEMINI_API_KEY=your_gemini_api_key
-```
+3. Configure the API key in the backend environment file.
 
 Google AI Studio:
 
 https://aistudio.google.com/
 
-## 11. Running the Application
+## 11. Environment Variables
 
-### Terminal 1: Backend
+Create a `.env` file inside the `backend` directory.
 
-Activate the virtual environment:
+```env
+GOOGLE_CLIENT_ID=your_google_client_id
+GOOGLE_CLIENT_SECRET=your_google_client_secret
+GOOGLE_REDIRECT_URI=http://127.0.0.1:8000/oauth2callback
+GEMINI_API_KEY=your_gemini_api_key
+```
+
+Replace the placeholder values with valid credentials.
+
+An optional `GEMINI_MODEL` environment variable can override the configured Gemini model.
+
+Never commit actual API keys, OAuth credentials, or authentication tokens to GitHub.
+
+## 12. Running the Application
+
+### Terminal 1: Start the Backend
+
+From the project root, activate the virtual environment:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-Start the FastAPI backend:
+Navigate to the backend directory:
+
+```bash
+cd backend
+```
+
+Start the FastAPI application:
 
 ```bash
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Expected output:
+
+```text
+Application startup complete.
+Uvicorn running on http://127.0.0.1:8000
 ```
 
 Backend URL:
 
 http://127.0.0.1:8000
 
+Health endpoint:
+
+http://127.0.0.1:8000/health
+
 Swagger API Documentation:
 
 http://127.0.0.1:8000/docs
 
-### Terminal 2: Frontend
+### Terminal 2: Start the Frontend
 
-Open a separate terminal.
+Open a separate terminal from the project root.
 
 ```bash
 cd frontend
 npm install
+npm install "react-markdown@^10.1.0"
 npm run dev
 ```
+
+The explicit React Markdown installation ensures the dependency is available for the frontend chat interface. Once it is declared in the frontend package manifest and lock file, `npm ci` can be used for reproducible installations.
 
 Frontend URL:
 
 http://localhost:5173/
 
-Keep both terminals running while using the application.
+Keep both backend and frontend terminals running while using the application.
 
-## 12. Model Context Protocol Integration
+### Connect Gmail
 
-Model Context Protocol provides a structured interface between the assistant and external email tools.
+1. Open the frontend application.
+2. Select the Gmail connection option.
+3. Sign in with an authorized test Gmail account.
+4. Grant the requested permissions.
+5. Complete the OAuth authorization process.
 
-The Gmail MCP server supports email-related operations such as:
+The application stores the generated authentication token locally in `backend/token.json`.
 
-- Searching emails.
-- Retrieving email content.
-- Reading related email threads.
-- Supporting email operations through structured tools.
+## 13. Model Context Protocol Integration
 
-The FastAPI backend coordinates MCP operations, AI analysis, task management, and user interaction.
+Model Context Protocol provides a structured interface between the AI assistant and external email tools.
 
-MCP separates email integration logic from the assistant's main application logic.
+The backend uses the MCP Python SDK to establish a client session with the Gmail MCP server through standard input/output communication.
 
-## 13. Database Management
+### Available MCP Tools
+
+| Tool | Description |
+|---|---|
+| search_emails | Searches Gmail messages |
+| read_email | Retrieves an individual email |
+| read_email_thread | Retrieves related email conversation threads |
+| create_email_draft | Creates a Gmail email draft |
+
+The application also uses the Gmail service directly for OAuth authentication and approved email sending.
+
+### Benefits of MCP Integration
+
+- Separation of email operations from application logic.
+- Structured external tool access.
+- Improved modularity.
+- Easier maintenance.
+- Support for future tool integrations.
+
+## 14. Database Management
 
 SQLite is used for persistent local storage.
 
-The application stores information related to:
+The database is initialized automatically when the backend starts.
 
-- Email tasks.
-- Task priorities.
-- Task deadlines.
+### Database Components
+
+| Component | Purpose |
+|---|---|
+| Tasks | Stores identified email tasks |
+| Processed messages | Tracks previously processed emails |
+| Chat history | Stores user and assistant conversations |
+| Notifications | Stores notifications and read/unread states |
+| Application settings | Stores local application settings |
+
+### Task Information
+
+Each task contains information such as:
+
+- Task ID.
+- Task title.
+- Task description.
+- Priority.
+- Deadline.
+- Email source.
+- Gmail message reference.
+- Gmail thread reference.
 - Task status.
-- Email and thread references.
-- Conversation history.
-- Notifications.
 
-Persistent storage helps retain task information across application restarts and supports duplicate task prevention.
+Persistent storage allows application data to remain available across application restarts.
 
-## 14. Task Prioritization
+## 15. Task Prioritization
 
-Tasks are categorized based on urgency and available email context.
+Tasks are classified into three priority levels.
 
 | Priority | Description |
 |---|---|
-| High | Urgent requests, important deadlines, and immediate actions |
-| Medium | Important tasks that do not require immediate action |
-| Low | Less urgent actionable requests |
+| High | Urgent requests, important deadlines and immediate actions |
+| Medium | Important tasks requiring attention |
+| Low | Less urgent actionable responsibilities |
 
-The assistant recommends actions based on identified priorities and deadlines.
+The assistant uses available email context to identify the priority and suggest appropriate next actions.
 
-## 15. Automated Testing
+## 16. Monitoring and Efficiency
+
+| Configuration | Value |
+|---|---|
+| Background monitoring interval | 30 seconds between scan iterations |
+| Email search | Recent inbox emails from the last two days |
+| Maximum emails per scan | 30 |
+| MCP operation timeout | 30 seconds |
+| Maximum combined AI email input | 6,000 characters |
+| Maximum related thread messages | 10 |
+| Maximum collected thread context | 8,000 characters before final input truncation |
+| Frontend task and status polling | 15 seconds |
+| Frontend notification polling | 10 seconds |
+
+These values represent configured implementation limits rather than measured performance guarantees.
+
+External API latency and AI processing may increase the time required to generate notifications.
+
+## 17. API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | /health | Backend health check |
+| GET | /api/status | Application status |
+| GET | /api/dashboard | Dashboard statistics |
+| GET | /api/tasks | Retrieve tasks |
+| POST | /api/tasks | Create a task |
+| POST / PUT | /api/tasks/{task_id}/complete | Complete a task |
+| POST / PUT | /api/tasks/{task_id}/dismiss | Dismiss a task |
+| POST / PUT | /api/tasks/{task_id}/restore | Restore a task |
+| GET | /api/notifications | Retrieve notifications |
+| POST / PUT | /api/notifications/{notification_id}/read | Mark a notification as read |
+| POST / PUT | /api/notifications/read-all | Mark all notifications as read |
+| GET | /api/email/connect | Initiate Gmail authorization |
+| GET | /oauth2callback | Handle OAuth callback |
+| GET | /api/email/status | Retrieve Gmail connection status |
+| GET | /api/emails | Retrieve emails |
+| GET | /api/emails/threads/{thread_id} | Retrieve email thread |
+| POST | /api/drafts | Create an email draft |
+| POST | /api/email/send | Send an approved email |
+| POST | /api/chat | Process assistant messages |
+| GET | /api/chat/history | Retrieve conversation history |
+
+Interactive API documentation is available at:
+
+http://127.0.0.1:8000/docs
+
+## 18. Automated Testing
 
 The project includes automated backend tests using Pytest.
 
-Run the test suite:
+From the project root:
 
-```bash
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd backend
 python -m pytest test_main.py -v
 ```
+
+The test suite uses a temporary SQLite database without modifying the main application database.
 
 ### Test Results
 
@@ -472,227 +624,256 @@ Total Tests: 6
 Passed: 6
 Failed: 0
 Success Rate: 100%
-Execution Time: 1.26 seconds
-Test Date: 29 December 2026
+Execution Time: 1.27 seconds
 ```
 
-```text
-========================
-6 passed in 1.26s
-========================
-```
+All six automated tests passed after reorganizing the project into separate backend and frontend directories.
 
-These tests validate core backend functionality. They do not replace complete end-to-end testing of external integrations.
+These tests validate core backend functionality and do not represent complete end-to-end testing of external integrations.
 
-## 16. Live Integration Testing
+## 19. Live Integration Testing
 
 | Integration Test | Result |
 |---|---|
-| FastAPI backend startup | Verified |
-| React frontend startup | Verified |
-| Gmail connection status | Connected |
-| MCP server connection status | Connected |
-| Background monitoring status | Active |
-| Automatic email detection | Passed in local test |
-| Proactive notification | Passed in local test |
-| Task extraction | Passed |
-| Priority identification | Passed |
+| FastAPI backend startup | Passed |
+| React frontend startup | Passed |
+| Gmail connection status | Observed |
+| MCP connection status | Observed |
+| Background monitoring | Passed in local scenario |
+| Automatic email detection | Passed |
+| Proactive notification | Passed |
+| Actionable task identification | Passed |
+| Priority extraction | Passed |
 | Deadline extraction | Passed |
 | Pending task retrieval | Passed |
 | Conversation context | Passed |
-| Email draft recipient identification | Passed |
-| Email draft subject identification | Passed |
-| Email draft body generation | Partially passed |
-| User approval interface | Verified |
+| Draft recipient identification | Passed |
+| Draft subject identification | Passed |
+| Draft body generation | Partially passed |
+| Approval interface | Observed |
 | Email delivery after approval | Pending verification |
-| No sending before approval | Pending verification |
-| Live duplicate notification prevention | Pending verification |
+| No sending before approval | Pending live verification |
+| Live duplicate notification prevention | Pending live verification |
 | Multi-email thread reasoning | Pending dedicated live test |
+| External integrations after restructuring | Pending fresh live retest |
 
-### Live Test Scenario
+### Integration Test Scenario
 
-A test email was sent containing an urgent project submission request with a deadline of tomorrow at 5 PM.
+A test email containing an urgent project report submission request was introduced into the connected Gmail account.
 
 The assistant:
 
-- Detected the incoming email.
-- Identified the required action.
-- Created a high-priority task.
-- Extracted the deadline.
-- Generated a proactive notification.
-- Retrieved the task during conversation.
-- Correctly answered a contextual follow-up question.
-- Prepared an email draft for user review.
+1. Detected the incoming email automatically.
+2. Identified the actionable request.
+3. Created a high-priority task.
+4. Extracted the deadline of tomorrow at 5 PM.
+5. Generated a proactive notification.
+6. Retrieved pending tasks during conversation.
+7. Answered a contextual follow-up question.
+8. Prepared an email reply for review.
 
-The draft review dialog correctly displayed the recipient, subject, and approval controls. Draft message quality requires further improvement.
+The email review dialog displayed the correct recipient, subject, and approval controls. Draft body quality requires further improvement.
 
-## 17. Security and Privacy
+The original live scenarios were performed before backend restructuring. Backend startup and all six automated tests were successfully repeated after the restructuring.
+
+## 20. Security and Privacy
 
 The application follows security-oriented development practices:
 
-- Environment variables for API credentials.
 - Google OAuth 2.0 authentication.
+- Environment variables for sensitive credentials.
 - Explicit approval before email sending.
-- Editable email drafts.
-- Local storage of authentication tokens.
-- Dedicated test account usage.
-- Exclusion of sensitive files from version control.
+- Local authentication token storage.
+- Dedicated test Gmail account usage.
+- Sensitive file exclusion from version control.
+- API request validation.
+- Local backend execution.
 
-The following files and directories must not be uploaded to GitHub:
+The email send endpoint rejects requests without explicit approval using HTTP 403.
+
+Email and task context may be processed by Gemini. Sensitive data should not be processed without appropriate permission.
+
+### Recommended Git Exclusions
+
+The following files and directories should not be committed to GitHub:
 
 ```gitignore
 .env
+.env.*
+!.env.example
 token.json
 credentials.json
 client_secret*.json
+
 .venv/
 venv/
-node_modules/
 __pycache__/
 .pytest_cache/
 *.pyc
+*.pyo
+
+node_modules/
+frontend/dist/
+
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
+
+main_backup.py
+main_before_gemini.py
+main_safe_backup.py
+main_reliability_backup.py
 ```
 
-If credentials have previously been exposed, revoke or rotate them before submission.
+Before committing, verify sensitive file exclusions:
 
-## 18. Key Design Decisions
+```bash
+git check-ignore backend/.env backend/token.json backend/gotec_assistant.db
+git status
+```
+
+If credentials have previously been exposed, revoke or rotate them before submitting the project.
+
+## 21. Key Design Decisions
 
 ### Single Chat Session
 
-A single assistant conversation simplifies interaction and maintains contextual continuity without multiple chat sessions.
+A single conversational workspace simplifies user interaction and maintains contextual continuity.
+
+### Separate Backend and Frontend
+
+Separating the React frontend and FastAPI backend improves code organization, maintainability, and development workflows.
 
 ### FastAPI Backend
 
-FastAPI provides structured API development, request validation, asynchronous capabilities, and automatic API documentation.
+FastAPI supports structured REST API development, request validation, asynchronous operations, and automatic API documentation.
 
 ### React Frontend
 
-React enables a responsive, component-based interface for dashboards, task management, notifications, and assistant conversations.
+React provides a component-based interface for chat, dashboards, task management, and notifications.
 
 ### MCP Integration
 
-MCP separates Gmail tools from the assistant's main application logic and provides structured access to external email operations.
+MCP provides structured access to Gmail tools while separating email integration from the application's orchestration logic.
 
 ### Google Gemini
 
-Gemini provides natural language understanding, email analysis, task extraction, prioritization, and contextual responses.
+Gemini supports natural language understanding, structured email analysis, task extraction, and contextual responses.
 
 ### SQLite Database
 
-SQLite provides lightweight local persistence without requiring a separate database server.
+SQLite provides lightweight persistent storage without requiring a separate database server.
 
-### Background Monitoring
+### Background Polling
 
-Periodic email monitoring allows the assistant to identify important events without waiting for user interaction.
+Periodic background monitoring allows the assistant to detect actionable email activity without waiting for user interaction.
 
 ### Human-in-the-Loop Approval
 
-Users review and approve email drafts before external sending actions are performed.
+Users must review and explicitly approve email actions before external sending operations are performed.
 
-### Reliability and Efficiency
+### Duplicate Prevention
 
-The implementation uses bounded AI inputs, operation timeouts, fallback analysis, and duplicate tracking to reduce unnecessary processing.
+Processed message IDs and existing thread references help reduce repeated processing and duplicate task creation.
 
-## 19. Known Limitations
+### Reliability
 
-- The application currently focuses on Gmail integration.
-- Draft generation may include parts of the user's instruction in the generated email body.
-- Users should review and edit generated drafts before approving them.
-- Live email delivery and cancellation behavior require additional verification.
-- Live duplicate-alert prevention requires additional testing.
-- Advanced reasoning across multiple related email threads can be improved.
+Timeouts, fallback analysis, bounded inputs, and error logging improve application resilience.
+
+## 22. Known Limitations
+
+- The current implementation primarily supports Gmail.
+- Email draft generation can include portions of user instructions in the message body.
+- The current draft review dialog is read-only.
+- Advanced reasoning across multiple related emails requires further improvement.
+- Complex deadline interpretation requires additional validation.
+- Thread-level deduplication may suppress new actionable requests within an existing conversation.
+- Gmail and Gemini API availability can affect application functionality.
+- Status indicators do not represent complete external service health checks.
 - Automated tests currently focus on core backend functionality.
-- Deadline interpretation can be improved for complex email conversations.
-- External API availability and rate limits may affect response times.
-- The approval mechanism is designed for a local prototype and is not a production authorization boundary.
+- Live email delivery, cancellation, and repeated notification prevention require additional verification.
+- The current approval mechanism is intended for a local prototype, not production-grade authentication and authorization.
+- Python dependencies are not yet pinned in a requirements file.
 
-## 20. Future Enhancements
+## 23. Future Enhancements
 
-- Improve AI-generated email draft quality.
+- Improve email draft generation.
+- Add editable draft review fields.
 - Advanced multi-email reasoning.
-- Intelligent reminder scheduling.
+- Improved deadline and timezone handling.
+- Scheduled reminder management.
 - Calendar integration.
 - Additional email provider support.
 - Expanded automated integration testing.
-- Improved recovery from external API failures.
+- Improved MCP and external API error recovery.
 - Advanced notification preferences.
 - Production-ready authentication and authorization.
-- Cloud deployment.
+- Dependency version pinning.
 - Improved token usage and latency optimization.
+- Cloud deployment.
 
-## 21. Demonstration Workflow
-
-The demonstration showcases the proactive capabilities of the assistant.
+## 24. Application Demonstration Workflow
 
 1. Start the backend and frontend.
 2. Open the application dashboard.
-3. Display Gmail and MCP connection status.
-4. Demonstrate active background monitoring.
-5. Send a test email containing an important deadline.
-6. Wait for automatic task detection without a user prompt.
-7. Display the proactive notification.
-8. Show extracted task details, priority, and deadline.
+3. Connect a dedicated Gmail test account.
+4. Confirm that background monitoring is active.
+5. Introduce an email containing an actionable request and deadline.
+6. Wait for automatic task detection without entering a user prompt.
+7. Observe the proactive notification.
+8. Review the extracted task, priority, and deadline.
 9. Ask a contextual follow-up question.
-10. Generate an email reply draft.
+10. Request an email reply draft.
 11. Review the approval dialog.
 12. Demonstrate task completion or dismissal.
-13. Verify that completed or dismissed tasks do not generate duplicate alerts.
+13. Verify that the same email does not generate a duplicate task during another monitoring cycle.
 
-## 22. Demonstration Video
-
-The demonstration video is available through Google Drive.
-
-[Watch GoTec.AI Project Demonstration](https://drive.google.com/drive/folders/1oHKALt5ERsLV1rNHoj_x2OwY2bzqZb_i?usp=drive_link)
-
-## 23. Troubleshooting
+## 25. Troubleshooting
 
 | Issue | Solution |
 |---|---|
 | Backend not starting | Activate the virtual environment and install dependencies |
-| Frontend not starting | Run npm install inside the frontend folder |
-| Gmail connection failure | Verify OAuth credentials and redirect URI |
-| Gemini API failure | Verify API key, model availability, and quota |
-| Notifications not appearing | Check background monitoring and backend logs |
-| MCP connection failure | Check MCP server configuration and Gmail authorization |
-| PowerShell activation error | Set the execution policy for the current process |
+| Python module not found | Run the backend from the backend directory |
+| Frontend not starting | Install npm dependencies inside frontend |
+| React Markdown import error | Install react-markdown inside frontend |
+| Gmail connection failure | Verify OAuth credentials, redirect URI and test-user access |
+| Gemini API failure | Verify the API key, model availability and quota |
+| Notifications not appearing | Check backend logs and background monitoring |
+| MCP operation failure | Verify the MCP server file and Gmail authorization |
+| Database locked | Stop the backend before moving or modifying the database |
+| Frontend cannot reach backend | Verify that FastAPI is running on port 8000 |
+| PowerShell activation blocked | Set execution policy for the current process |
 
-## 24. Assignment Requirements Coverage
+## 26. Assignment Requirements Coverage
 
-| Assignment Requirement | Implementation |
+| Requirement | Implementation Status |
 |---|---|
 | React.js frontend | Implemented |
 | FastAPI backend | Implemented |
-| Single chat interface | Implemented |
-| MCP email integration | Implemented |
-| Proactive background monitoring | Implemented |
-| Email task identification | Implemented |
+| Modern single chat interface | Implemented |
+| Email integration through MCP | Implemented |
+| Background email monitoring | Implemented |
+| Proactive notifications | Implemented |
+| Actionable task identification | Implemented |
 | Priority and deadline extraction | Implemented |
-| Conversation context | Implemented |
+| Context management | Implemented |
+| Related email thread retrieval | Implemented |
 | Task lifecycle management | Implemented |
 | Duplicate task prevention | Implemented |
-| Email draft generation | Implemented with known limitations |
+| Email draft creation | Implemented with known limitations |
 | Explicit user approval | Implemented |
-| Error handling | Implemented |
-| Automated testing | 6/6 tests passed |
+| Reliability and efficiency controls | Implemented |
+| Automated backend testing | 6/6 Passed |
 | Architecture documentation | Included |
+| Setup instructions | Included |
+| Key design decisions | Documented |
 | Known limitations | Documented |
-| Demonstration video | Link provided |
 
-## 25. Conclusion
+## 27. Conclusion
 
 GoTec.AI demonstrates a proactive personal AI assistant that goes beyond traditional prompt-and-response chatbots.
 
-The system combines background email monitoring, MCP-based Gmail integration, Gemini-powered reasoning, contextual conversations, persistent task management, and approval-controlled email actions.
+The system integrates background email monitoring, MCP-based Gmail operations, Gemini-powered reasoning, conversation context, persistent task management, notifications, and approval-controlled email actions.
 
-The project demonstrates practical applications of artificial intelligence, full-stack development, API integration, agentic workflows, and human-in-the-loop automation.
-
-## Author
-
-**Kancharla Sumanth**
-
-GitHub: https://github.com/KANCHARLASUMANTH
-
-
+The project demonstrates practical applications of artificial intelligence, full-stack development, agentic workflows, external API integration, persistent storage, and human-in-the-loop automation.
